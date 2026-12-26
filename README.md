@@ -69,33 +69,34 @@ With Full Disk Access, everything is searched without that. An app in the sandbo
 
 ## Benchmarks
 
-200,000 files on Linux, Intel Core i5-14400, one thread for each search:
+**Does it find the right file?** Out of 100 searches, how often the file someone meant came first, how often it was in the first ten, and how long a typical search took:
 
-| Measured | Result |
+| Library | Came first | In the first ten | Time |
+|---|---|---|---|
+| **FileSearch** | **92** | **97** | **0.03 ms** |
+| [fsearch](https://github.com/noahdunnagan/fsearch) | 83 | 92 | 0.08 ms |
+| [skim](https://github.com/skim-rs/skim) | 79 | 94 | 45 ms |
+| [fzf](https://github.com/junegunn/fzf) | 78 | 89 | 13 ms |
+| [nucleo](https://github.com/helix-editor/nucleo) | 78 | 88 | 3.4 ms |
+| [fzy](https://github.com/jhawthorn/fzy) | 69 | 78 | 1.5 ms |
+| [frizbee](https://github.com/saghen/frizbee) | 68 | 86 | 3.5 ms |
+| [fff](https://github.com/dmtrKovalenko/fff) | 65 | 85 | 5.9 ms |
+
+A screen draws a new picture about every 16 ms, so anything quicker than that feels instant.
+
+These are 625 searches on made-up computers, set up by the author of FileSearch, with a version shortly before 1.0.0. Most of the others are made to search any list of text and know nothing about files.
+
+**What does it cost?** With 200,000 files on an ordinary desktop (Linux, Intel Core i5-14400):
+
+| What | How much |
 |---|---|
-| Average search | 0.03 to 0.09 ms |
-| Slowest of 403 searches | 1.4 ms |
-| First read of the disk | 0.3 to 0.4 s, if the system has it in memory |
-| Start from the saved list | 0.05 s |
-| Memory while searching | 37 MB |
-| Memory afterwards | 9 MB |
+| Slowest search of 403 | 1.4 ms |
+| Reading the disk the first time | about 0.4 seconds, longer right after the computer starts |
+| Starting again later | 0.05 seconds |
+| Memory while someone searches | 37 MB |
+| Memory the rest of the time | 9 MB |
 
-On a Mac with 2.4 million files, three searches took 0.2 to 0.8 ms.
-
-Compared with others, on 625 questions about made-up computers. The score is mostly how often the right file comes first or near it, and partly speed:
-
-| Library | Score of 100 | Typical search |
-|---|---|---|
-| **FileSearch** | **96.9** | **0.03 ms** |
-| [fsearch](https://github.com/noahdunnagan/fsearch) | 91.0 | 0.09 ms |
-| [nucleo](https://github.com/helix-editor/nucleo) | 82.2 | 3.1 ms |
-| [fzf](https://github.com/junegunn/fzf) | 79.7 | 13 ms |
-| [frizbee](https://github.com/saghen/frizbee) | 79.1 | 4.3 ms |
-| [skim](https://github.com/skim-rs/skim) | 79.0 | 61 ms |
-| [fzy](https://github.com/jhawthorn/fzy) | 76.2 | 1.5 ms |
-| [fff](https://github.com/dmtrKovalenko/fff) | 75.9 | 11 ms |
-
-This was set up by the author of FileSearch, with a version shortly before 1.0.0. Most of the others match any list of lines and know nothing about files. `Tests/Ranking/run.sh` measures FileSearch again.
+On a Mac with 2.4 million files, three searches took 0.2 to 0.8 ms. `Tests/Ranking/run.sh` measures FileSearch again.
 
 ## Try it
 
