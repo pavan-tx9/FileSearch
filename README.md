@@ -71,28 +71,29 @@ With Full Disk Access, everything is searched without that. An app in the sandbo
 
 200,000 files on Linux, Intel Core i5-14400, one thread for each search:
 
-| | |
+| Measured | Result |
 |---|---|
 | Average search | 0.03 to 0.09 ms |
 | Slowest of 403 searches | 1.4 ms |
 | First read of the disk | 0.3 to 0.4 s, if the system has it in memory |
 | Start from the saved list | 0.05 s |
-| Memory while searching, and after | 37 MB, 9 MB |
+| Memory while searching | 37 MB |
+| Memory afterwards | 9 MB |
 
 On a Mac with 2.4 million files, three searches took 0.2 to 0.8 ms.
 
 Compared with others, on 625 questions about made-up computers. The score is mostly how often the right file comes first or near it, and partly speed:
 
-| | Score of 100 | Typical search |
+| Library | Score of 100 | Typical search |
 |---|---|---|
 | **FileSearch** | **96.9** | **0.03 ms** |
 | [fsearch](https://github.com/noahdunnagan/fsearch) | 91.0 | 0.09 ms |
-| nucleo | 82.2 | 3.1 ms |
-| fzf | 79.7 | 13 ms |
-| frizbee | 79.1 | 4.3 ms |
-| skim | 79.0 | 61 ms |
-| fzy | 76.2 | 1.5 ms |
-| fff | 75.9 | 11 ms |
+| [nucleo](https://github.com/helix-editor/nucleo) | 82.2 | 3.1 ms |
+| [fzf](https://github.com/junegunn/fzf) | 79.7 | 13 ms |
+| [frizbee](https://github.com/saghen/frizbee) | 79.1 | 4.3 ms |
+| [skim](https://github.com/skim-rs/skim) | 79.0 | 61 ms |
+| [fzy](https://github.com/jhawthorn/fzy) | 76.2 | 1.5 ms |
+| [fff](https://github.com/dmtrKovalenko/fff) | 75.9 | 11 ms |
 
 This was set up by the author of FileSearch, with a version shortly before 1.0.0. Most of the others match any list of lines and know nothing about files. `Tests/Ranking/run.sh` measures FileSearch again.
 
