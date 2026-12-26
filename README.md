@@ -84,7 +84,7 @@ With Full Disk Access, everything is searched without that. An app in the sandbo
 
 A screen draws a new picture about every 16 ms, so anything quicker than that feels instant.
 
-These are 625 searches on made-up computers, set up by the author of FileSearch, with a version shortly before 1.0.0. Most of the others are made to search any list of text and know nothing about files.
+These are 625 searches on made-up computers of 160,000 to 340,000 files, set up by the author of FileSearch, with a version shortly before 1.0.0. Most of the others are made to search any list of text and know nothing about files.
 
 **What does it cost?** With 200,000 files on an ordinary desktop (Linux, Intel Core i5-14400):
 
