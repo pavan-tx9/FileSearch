@@ -1,0 +1,947 @@
+/* Tests the parts of the library from the inside. The arguments are a folder of its own to work in, what to test, and
+ * how much and from which seed on of what is random. */
+#include "../../Sources/CFinder/finder.c"
+#include <limits.h>
+
+#define CHECK(what) ((what) ? (void)0 : (printf("line %d: not so: %s\n", __LINE__, #what), fflush(stdout), exit(1)))
+enum { NOON = 1800000000, DAY = 86400 };
+static const only ANY = {NONE, -1, 0, 0};
+static uint64_t rng;
+static size_t below(size_t n) {
+    rng = rng * 0x5851F42D4C957F2D + 0x14057B7EF767814F;
+    return (size_t)(rng >> 33) % n;
+}
+static void seed_with(uint64_t seed) { rng = mixed(seed + 1), below(2); }
+
+/* However long it takes. */
+static finds find(arena *a, const view *v, const question *q, only o, size_t most) {
+    return search(a, v, q, o, most, &(effort){INT64_MAX, NULL, false});
+}
+/* If not all are asked for, some that cost the same may be others. */
+static finds find_only(arena *a, const view *v, const question *q, only o, size_t most) {
+    return (most == SIZE_MAX ? search : search_only)(a, v, q, o, most, &(effort){INT64_MAX, NULL, false});
+}
+
+/* ---- Lists made up for a test ---- */
+
+/* Paths with a bar between them. What ends with a slash is a folder. */
+static list *list_of(const char *paths) {
+    list *l = new_list();
+    arena a = {0};
+    map known = {.in = &a};
+    for (const char *at = paths; *at;) {
+        size_t n = strcspn(at, "|");
+        uint32_t up = NONE;
+        for (size_t from = 0, to; from < n; from = to + 1) {
+            for (to = from; to < n && at[to] != '/';) to++;
+            bool is_new, folder = to < n;
+            uint32_t *id = map_at(&known, hash_of(at, to), &is_new);
+            if (is_new) *id = add(l, up, (str){at + from, to - from}, (facts){folder ? FOLDER : PLAIN_FILE, 0, 0});
+            up = *id;
+        }
+        at += n + (at[n] == '|');
+    }
+    drop(&a);
+    return l;
+}
+
+typedef struct {
+    arena in;
+    list *list;
+    view *view;
+    openings used;
+} world;
+
+static world world_of(list *l) { return (world){.list = l, .view = new_view(l, how_many(l), NOON, &(openings){0})}; }
+static void end_world(world *w) { let_go_of_view(w->view), let_go_of_list(w->list), drop(&w->in); }
+
+/* The paths found, best first, with a bar between them. */
+static const char *ask_for(world *w, const char *typed, only o, size_t most) {
+    question q;
+    read_question(&w->in, typed, &q);
+    finds all = find(&w->in, w->view, &q, o, most);
+    show_in_order(&w->in, w->list, &all);
+    size_t n = 1;
+    for (uint32_t i = 0; i < all.n; i++) n += path_of(&w->in, w->list, all.at[i].id).n;
+    char *text = take(&w->in, n), *at = text;
+    *at = 0;
+    for (uint32_t i = 0; i < all.n; i++)
+        at += snprintf(at, n - (size_t)(at - text), "%s%s", i ? "|" : "", path_of(&w->in, w->list, all.at[i].id).at + 1);
+    return text;
+}
+static const char *ask(world *w, const char *typed) { return ask_for(w, typed, ANY, 100); }
+
+static void is(int line, world *w, const char *typed, const char *want) {
+    const char *got = ask(w, typed);
+    if (!strcmp(got, want)) return;
+    printf("line %d: \"%s\" finds %s, not %s\n", line, typed, got, want);
+    exit(1);
+}
+#define IS(w, typed, want) is(__LINE__, w, typed, want)
+
+static void is_first(int line, world *w, const char *typed, const char *want) {
+    const char *got = ask(w, typed);
+    size_t n = strlen(want);
+    if (n ? !strncmp(got, want, n) && (!got[n] || got[n] == '|') : !*got) return;
+    printf("line %d: \"%s\" finds %s, not first %s\n", line, typed, got, want);
+    exit(1);
+}
+#define FIRST(w, typed, want) is_first(__LINE__, w, typed, want)
+#define FIRST_OF(paths, typed, want) \
+    do { \
+        world one = world_of(list_of(paths)); \
+        FIRST(&one, typed, want); \
+        end_world(&one); \
+    } while (0)
+
+static int by_text(const void *a, const void *b) { return strcmp(*(char *const *)a, *(char *const *)b); }
+/* The same paths in any order. */
+static bool are_same(const char *a, const char *b) {
+    char *two[2] = {strdup(a), strdup(b)}, *all[2][200];
+    size_t n[2] = {0};
+    for (int i = 0; i < 2; i++) {
+        for (char *at = strtok(two[i], "|"); at && n[i] < 200; at = strtok(NULL, "|")) all[i][n[i]++] = at;
+        qsort(all[i], n[i], sizeof(char *), by_text);
+    }
+    bool same = n[0] == n[1];
+    for (size_t i = 0; i < n[0] && same; i++) same = !strcmp(all[0][i], all[1][i]);
+    free(two[0]), free(two[1]);
+    return same;
+}
+
+/* ---- What is found first ---- */
+
+static void test_likely(void) {
+    /* The whole name, its start, the start of a word in it, any place in it, and a typo. */
+    const char *names = "readme|readme.md|readme_guide.md|my_readme.md|xreadme.md|raedme";
+    world w = world_of(list_of(names));
+    CHECK(!strncmp(ask(&w, "readme"), names, 55));
+    FIRST(&w, "raedme", "raedme");
+    end_world(&w);
+    FIRST_OF("dm/xe/ax/dx.txt|readme", "raedme", "readme");
+    /* Not what was made by a program, or lies around. But it is found, and first if it is named. */
+    const char *bad[][2] = {{"node_modules", "node_modules/readme"}, {"target", "a/target/readme"}, {"share", "usr/share/readme"},
+                            {"downloads", "downloads/readme"},       {"old", "old/readme"},         {".x", ".x/readme"}};
+    for (int i = 0; i < 6; i++) {
+        char paths[99], typed[99];
+        snprintf(paths, 99, "%s|a/b/readme", bad[i][1]), snprintf(typed, 99, "%s readme", bad[i][0]);
+        FIRST_OF(paths, "readme", "a/b/readme");
+        FIRST_OF(paths, typed, bad[i][1]);
+        w = world_of(list_of(paths));
+        CHECK(are_same(ask(&w, "readme"), paths));
+        end_world(&w);
+    }
+    FIRST_OF("a/b/c/d/report.pdf|a/report.pdf", "report", "a/report.pdf");
+    /* What it is, and not only how it is called. */
+    FIRST_OF("pets/list.txt|pets/cat.jpg", "pets photo", "pets/cat.jpg");
+    FIRST_OF("a/invoice.pdf|a/invoices/b.pdf", "invoices", "a/invoices");
+
+    w = world_of(list_of("src/main.rs|src/view/main_window.rs|assets/domain.svg|SpiroApp.swift|spiral/apple.txt|docker-compose.yml"));
+    const char *window = "src/view/main_window.rs", *docker = "docker-compose.yml";
+    FIRST(&w, "srcmain", "src/main.rs"), FIRST(&w, "spiapp", "SpiroApp.swift"), FIRST(&w, "mwin", window);
+    FIRST(&w, "mainwindow", window), FIRST(&w, "main-window", window), FIRST(&w, "dc", docker);
+    FIRST(&w, "dcyml", docker), FIRST(&w, "dckr", docker), FIRST(&w, "src win", window);
+    FIRST(&w, "view/main", window), FIRST(&w, "view / main", window);
+    end_world(&w);
+
+    w = world_of(list_of("iPhone15ProMax.jpg|Report2024FinalV2.pdf|0ac1b2f3final9e8d7c.bin|xY7pro2QzK9.dat"));
+    IS(&w, "pro max", "iPhone15ProMax.jpg"), IS(&w, "pro", "iPhone15ProMax.jpg");
+    IS(&w, "final", "Report2024FinalV2.pdf"), IS(&w, "0ac1b2", "0ac1b2f3final9e8d7c.bin");
+    end_world(&w);
+}
+
+/* A Mac, where most of what there is belongs to some app. */
+static void test_mac(void) {
+    const char *paths = "Users/sam/Desktop/"
+                      "|Users/sam/Documents/"
+                      "|Users/sam/Downloads/"
+                      "|Users/sam/Pictures/"
+                      "|Users/sam/Library/Application Support/chat/Code Cache/js/de66cab1dcd13ae0_0"
+                      "|Users/sam/Library/Application Support/browser/ublock/_locales/de/"
+                      "|Users/sam/Library/Logs/deckd.log"
+                      "|Users/sam/Library/Mobile Documents/com~apple~CloudDocs/delta.txt"
+                      "|Applications/Chat.app/Contents/Resources/server-compile-cache/de5c1690"
+                      "|Applications/Quiz.app/Contents/Resources/flags/de.png"
+                      "|Applications/Quiz.app/Contents/Resources/de.lproj/"
+                      "|Applications/Quiz.app/Contents/Resources/picker/pi.js"
+                      "|Applications/Quiz.app/Contents/Frameworks/Sa.framework/Sa"
+                      "|Applications/Safari.app/"
+                      "|System/Applications/Calculator.app/Contents/Resources/calc.png"
+                      "|usr/lib/de/"
+                      "|Users/sam/code/demo/de.rs";
+    const char *want[][2] = {{"De", "Users/sam/Desktop"},
+                             {"d", "Users/sam/Desktop"},
+                             {"des", "Users/sam/Desktop"},
+                             {"do", "Users/sam/Documents"},
+                             {"doc", "Users/sam/Documents"},
+                             {"dow", "Users/sam/Downloads"},
+                             {"pi", "Users/sam/Pictures"},
+                             {"sa", "Applications/Safari.app"},
+                             {"calc", "System/Applications/Calculator.app"},
+                             {"safar", "Applications/Safari.app"},
+                             {"delta", "Users/sam/Library/Mobile Documents/com~apple~CloudDocs/delta.txt"},
+                             {"flags de", "Applications/Quiz.app/Contents/Resources/flags/de.png"},
+                             {"de.png", "Applications/Quiz.app/Contents/Resources/flags/de.png"},
+                             {"de5c", "Applications/Chat.app/Contents/Resources/server-compile-cache/de5c1690"}};
+    world w = world_of(list_of(paths));
+    for (size_t i = 0; i < sizeof want / sizeof *want; i++) FIRST(&w, want[i][0], want[i][1]);
+    /* The rest is still found, and what is in the cloud comes before what is in an app. */
+    const char *all = ask(&w, "de");
+    CHECK(strstr(all, "de5c1690") && strstr(all, "de66cab1") && strstr(all, "de.lproj") && strstr(all, "deckd.log"));
+    CHECK(strstr(all, "delta.txt") < strstr(all, "de.png"));
+    end_world(&w);
+    CHECK(is_cache(str_of("GPUCache")) && is_cache(str_of("Code Caches")) && is_cache(str_of("a-cache")));
+    CHECK(!is_cache(str_of("memcache")) && !is_cache(str_of("ache")) && !is_cache(str_of("cached")));
+    CHECK(is_number(str_of("de5c1690")) && is_number(str_of("3f2a77c0-91de-4b0c-8a55-0c9d1e2f3a4b")));
+    CHECK(!is_number(str_of("20240131")) && !is_number(str_of("decade90")) && !is_number(str_of("2024-01-31")));
+}
+
+/* What was tried out by people who hadn't seen any of this. */
+static void test_meant(void) {
+    FIRST_OF("Code/harbor/harbor.conf|Code/harbor/src/main.rs", "harb", "Code/harbor");
+    FIRST_OF("src/zed/crates/zed/src/zed.rs|src/zed/crates/other/", "zed", "src/zed");
+    FIRST_OF("Code/harbor/|Code/harbor/src/|Code/harbor/src/main.rs", "main", "Code/harbor/src/main.rs");
+    FIRST_OF("usr/share/terminfo/v/vscode|Applications/Visual Studio Code.app/", "vscode", "Applications/Visual Studio Code.app");
+    FIRST_OF("Applications/iTerm.app/|System/Applications/Utilities/Terminal.app/", "term", "System/Applications/Utilities/Terminal.app");
+    FIRST_OF("Applications/Zed.app/|Applications/Arc.app/|Users/sam/code/app/", "app", "Applications");
+    world w = world_of(list_of("Users/sam/Documents/Portfolio links.md|Users/sam/Documents/Taxes/2024.pdf|opt/Documents/Taxes/|"
+                               "Users/sam/Documents/other links.md"));
+    IS(&w, "portfloio lniks", "Users/sam/Documents/Portfolio links.md");
+    IS(&w, "portfolio portfolio links portfolio", "Users/sam/Documents/Portfolio links.md");
+    FIRST_OF("Clients/brightleaf/billing/page.tsx|Clients/brightleaf/readme.md", "brighleaf bilng", "Clients/brightleaf/billing");
+    FIRST_OF("Users/sam/Sites/home/.vscode/|Applications/Visual Studio Code.app/", "vscode", "Applications/Visual Studio Code.app");
+    FIRST_OF("Phonologie Hausarbeit.doc|other.doc", "phonolgie hausarbiet", "Phonologie Hausarbeit.doc");
+    FIRST_OF("1-s2.0-S0095447023000781-main.pdf|1-s2.0-S0095447023000111-main.pdf", "23000781", "1-s2.0-S0095447023000781-main.pdf");
+    FIRST_OF("1-s2.0-S0095447023000781-main.pdf|main.pdf", "'3000781 main", "1-s2.0-S0095447023000781-main.pdf");
+    /* Each of many things in a folder is called what the folder is called, but not in that of a film. */
+    list *l = list_of("Films/The Last Ferry (1997)/The Last Ferry.mkv|Shoots/2022-05-21 Hochzeit Anna & Jonas/03 Export/");
+    uint32_t export = how_many(l) - 1;
+    for (int i = 0; i < 300; i++) {
+        char name[64];
+        snprintf(name, sizeof name, "Anna-Jonas-%04d.jpg", i);
+        add(l, export, str_of(name), (facts){PLAIN_FILE, 9, NOON});
+    }
+    world shoots = world_of(l);
+    FIRST(&shoots, "anna jonas", "Shoots/2022-05-21 Hochzeit Anna & Jonas");
+    FIRST(&shoots, "jonas export", "Shoots/2022-05-21 Hochzeit Anna & Jonas/03 Export");
+    FIRST(&shoots, "last ferry", "Films/The Last Ferry (1997)/The Last Ferry.mkv");
+    end_world(&shoots);
+    l = list_of("Users/sam/Invoices/");
+    for (int i = 0; i < 300; i++) {
+        char name[64];
+        snprintf(name, sizeof name, "invoice %d.pdf", i);
+        add(l, 2, str_of(name), (facts){PLAIN_FILE, 9, 0});
+    }
+    shoots = world_of(l);
+    FIRST(&shoots, "invoi", "Users/sam/Invoices"), FIRST(&shoots, "invoice 7", "Users/sam/Invoices/invoice 7.pdf");
+    end_world(&shoots);
+    FIRST_OF("Applications/Visual Studio Code.app/|Users/sam/Archive/Downloads/vscope.txt", "vsc", "Applications/Visual Studio Code.app");
+    const char *home = getenv("HOME");
+    char *before = home ? strdup(home) : NULL;
+    setenv("HOME", "/Users/sam", 1);
+    FIRST(&w, "~/Documents/Taxes", "Users/sam/Documents/Taxes"), FIRST(&w, "~/docu", "Users/sam/Documents"), FIRST(&w, "~/", "Users/sam");
+    CHECK(!strstr(ask(&w, "~/taxes"), "opt/") && !strcmp(ask(&w, "taxes !~/documents"), "opt/Documents/Taxes"));
+    IS(&w, "~", "");
+    if (before) setenv("HOME", before, 1);
+    else unsetenv("HOME");
+    free(before);
+    end_world(&w);
+
+    /* A Mac takes these for the same. */
+    w = world_of(list_of("Users/sam/Que\u0301bec/a.txt|Users/sam/que-bec/"));
+    uint32_t id;
+    str typed = str_of("/users/SAM/Qu\u00e9bec");
+    CHECK(!find_path(w.view, &(trail){0}, typed, &id) && (any_way = true) && find_loosely(w.view, typed, &id));
+    CHECK(!strcmp(path_of(&w.in, w.list, id).at, "/Users/sam/Que\u0301bec"));
+    CHECK(find_loosely(w.view, str_of("/"), &id) && id == NONE && !find_loosely(w.view, str_of("/Users/sam/que_bec"), &id));
+    CHECK(!find_loosely(w.view, str_of("/Users/sam/Quebec"), &id));
+    CHECK(!is_same_name(str_of("caf\u00e9"), str_of("caf\u00e8")) && is_same_name(str_of("caf\u00e9"), str_of("CAFE\u0301")));
+    any_way = MAC;
+    CHECK(MAC || !find_loosely(w.view, typed, &id));
+    end_world(&w);
+}
+
+static const char *first_used(const char *used[], const int days[], int n) {
+    static char is[99];
+    list *l = list_of("a/notes.txt|b/notes.txt|c/d/notes.txt|c/d/other.txt");
+    openings all = {0};
+    arena a = {0};
+    for (int i = 0; i < n; i++) ADD(&a, &all, (opening){str_of(used[i]), NOON - days[i] * DAY});
+    world w = {.list = l, .view = new_view(l, how_many(l), NOON, &all)};
+    snprintf(is, sizeof is, "%s", ask_for(&w, "notes", ANY, 1));
+    /* The same if it was used after the many were looked at. */
+    view *old = new_view(l, how_many(l), NOON, &(openings){0});
+    old->made = 0;
+    let_go_of_view(w.view), w.view = renewed(old, NOON, &all), let_go_of_view(old);
+    CHECK(!strcmp(is, ask_for(&w, "notes", ANY, 1)));
+    end_world(&w), drop(&a);
+    return is;
+}
+
+static void test_used(void) {
+#define USED(...) (const char *[]){__VA_ARGS__}
+#define AGO(...) (int[]){__VA_ARGS__}
+    CHECK(!strcmp(first_used(NULL, NULL, 0), "a/notes.txt"));
+    CHECK(!strcmp(first_used(USED("/b/notes.txt"), AGO(0), 1), "b/notes.txt"));
+    CHECK(!strcmp(first_used(USED("/c/d/notes.txt", "/gone"), AGO(1, 1), 2), "c/d/notes.txt"));
+    /* Lately rather than long ago, and often rather than once. */
+    CHECK(!strcmp(first_used(USED("/b/notes.txt", "/c/d/notes.txt"), AGO(90, 1), 2), "c/d/notes.txt"));
+    const char *b = "/b/notes.txt";
+    CHECK(!strcmp(first_used(USED("/a/notes.txt", b, b, b), AGO(3, 3, 4, 5), 4), "b/notes.txt"));
+    list *l = new_list();
+    add(l, NONE, str_of("budget-old.xls"), (facts){PLAIN_FILE, 1, NOON - 900ll * DAY});
+    add(l, NONE, str_of("budget-new.xls"), (facts){PLAIN_FILE, 1, NOON - DAY});
+    world w = world_of(l);
+    FIRST(&w, "budget", "budget-new.xls");
+    end_world(&w);
+}
+
+static void test_words(void) {
+    world w = world_of(list_of("cat.md|main.rs|best.rs|test.rs|finder.rs|benchmark.rs|report-2024.pdf"));
+    IS(&w, "cxt", ""), IS(&w, "mian", "main.rs"), IS(&w, "maim", "main.rs"), IS(&w, "amin", "main.rs");
+    IS(&w, "fnder", "finder.rs"), IS(&w, "inder", "finder.rs"), IS(&w, "fndxr", ""), IS(&w, "bnchmark", "benchmark.rs");
+    IS(&w, "benhcmrak", "benchmark.rs"), IS(&w, "raport", "report-2024.pdf");
+    /* Another number is another file. */
+    IS(&w, "2025", ""), IS(&w, "report 2025", "report-2024.pdf");
+    end_world(&w);
+
+    w = world_of(list_of("src/readme.md|src/main.rs|src/helper.rs|tests/readme.md"));
+    const char *none[] = {"'raedme", "^srb", "raedme.md$", "raedme | hleper", "!src !tests", "'read'", "readme$", "^main.rs$"};
+    for (int i = 0; i < 8; i++) IS(&w, none[i], "");
+    IS(&w, "'readme' ^src", "src/readme.md"), IS(&w, "readme !tests", "src/readme.md"), IS(&w, ".rs$ hleper", "src/helper.rs");
+    IS(&w, "^/src/main.rs$", "src/main.rs"), IS(&w, "^src/main.rs$", "src/main.rs"), IS(&w, "/src/main.rs", "src/main.rs");
+    IS(&w, "md$ ^src", "src/readme.md"), IS(&w, "!readme !^src", "tests");
+    CHECK(are_same(ask(&w, "!readme !^src$"), "src/main.rs|src/helper.rs|tests"));
+    CHECK(are_same(ask(&w, "main | helper"), "src/main.rs|src/helper.rs"));
+    CHECK(are_same(ask(&w, ""), "src|src/readme.md|src/main.rs|src/helper.rs|tests|tests/readme.md"));
+    end_world(&w);
+
+    w = world_of(list_of("main|main.rs|overview|a/main"));
+    CHECK(are_same(ask(&w, "^main$ | view"), "main|overview"));
+    end_world(&w);
+
+    w = world_of(list_of("docs/report-2024.pdf|src/main_window.rs|README.md|home/me/old report backup.pdf|pics/beach.jpg|"
+                         "pics/beach.heic|pics/icon.png|invoice-2025.txt|with space/x.y"));
+    FIRST(&w, "rprt24 pdf", "docs/report-2024.pdf"), FIRST(&w, "rprt24", "docs/report-2024.pdf"), FIRST(&w, "raedme", "README.md");
+    FIRST(&w, "MAIN-WINDOW", "src/main_window.rs"), FIRST(&w, "'report !backup", "docs/report-2024.pdf");
+    FIRST(&w, "^home/ .pdf$", "home/me/old report backup.pdf"), FIRST(&w, "png$", "pics/icon.png");
+    FIRST(&w, "'h\\ space/", "with space"), IS(&w, "'raedme", ""), IS(&w, "2026", "");
+    CHECK(are_same(ask(&w, "jpg$ | png$"), "pics/beach.jpg|pics/icon.png"));
+    CHECK(are_same(ask(&w, "photo"), "pics/beach.jpg|pics/icon.png|pics/beach.heic"));
+    IS(&w, "invoice 2026", "invoice-2025.txt");
+    end_world(&w);
+
+    question q;
+    arena a = {0};
+    const char *nothing[] = {"", "  ", "'", "!", "^", "! ^", "/", "///", "!links | !taxes"};
+    for (int i = 0; i < 9; i++) CHECK(!read_question(&a, nothing[i], &q));
+    const char *something[] = {"|", "$", "!a", " a\\ b ", "| a |", "a | | b"};
+    for (int i = 0; i < 6; i++) CHECK(read_question(&a, something[i], &q));
+    drop(&a);
+
+    const char *in_order[] = {"", "9", "10", "a", "a2", "a02b", "A10", "a10b", "b"};
+    for (int i = 0; i < 9; i++)
+        for (int k = 0; k < 9; k++) {
+            int is = by_name(str_of(in_order[i]), str_of(in_order[k]));
+            CHECK((is > 0) - (is < 0) == (i > k) - (i < k));
+        }
+    CHECK(!by_name(str_of("a2"), str_of("A2")));
+    CHECK(by_name(str_of("Photo 2025.app"), str_of("Photo 2024.app")) < 0 && by_name(str_of("b.app"), str_of("a.txt")) < 0);
+    w = world_of(list_of("s/Shot 022.png|s/Shot 100.png|s/Shot 036.png|s/Shot 009.png|s/Shot 010.png"));
+    IS(&w, "shot", "s/Shot 009.png|s/Shot 010.png|s/Shot 022.png|s/Shot 036.png|s/Shot 100.png");
+    end_world(&w);
+}
+
+static void test_letters(void) {
+    char long_name[300], typed[300];
+    const char *part = "abcdefghijklmnopqrstuvwxyzabcdefghijklmnopqrstuvwxyzabcdefghijklmnopqr";
+    memset(long_name, 'a', 200), snprintf(long_name + 200, 100, "_%s.txt", part), snprintf(typed, 300, "%s.txt$", part);
+    char paths[600];
+    snprintf(paths, 600, "café.txt|cafe\u0301.md|cafe.rs|привет.txt|日本語ファイル.txt|한글.txt|%s", long_name);
+    world w = world_of(list_of(paths));
+    const char *coffee[] = {"cafe", "café", "cafe\u0301", "CAFÉ", "caef"};
+    for (int i = 0; i < 5; i++) CHECK(are_same(ask(&w, coffee[i]), "café.txt|cafe\u0301.md|cafe.rs"));
+    IS(&w, "ПРИВЕТ", "привет.txt"), IS(&w, "првиет", "привет.txt"), IS(&w, "本語", "日本語ファイル.txt");
+    IS(&w, "한그", "한글.txt"), IS(&w, part, long_name), IS(&w, typed, long_name);
+    end_world(&w);
+}
+
+static void test_marks(void) {
+    static const char *const all[][3] = {
+        {"src/main.rs", "main", "src/[main].rs"},
+        {"src/main.rs", "src main", "[src]/[main].rs"},
+        {"src/main.rs", "src/main", "[src]/[main].rs"},
+        {"src/main.rs", "srcmain", "[src]/[main].rs"},
+        {"src/main.rs", "mian", "src/[main].rs"},
+        {"src/main.rs", "maon", "src/[ma]i[n].rs"},
+        {"src/MainWindow.rs", "mwin", "src/[M]ain[Win]dow.rs"},
+        {"src/MainWindow.rs", "main-window", "src/[MainWindow].rs"},
+        {"pets/cat.jpg", "photo", "pets/cat[.jpg]"},
+        {"x/Café.txt", "cafe", "x/[Café].txt"},
+        {"x/Cafe\u0301.txt", "café", "x/[Cafe\u0301].txt"},
+        {"x/\xff\xfeodd\xff", "odd", "x/\xff\xfe[odd]\xff"},
+        {"a/b/c.txt", "a", "[a]/b/c.txt"},
+        {"a/b/c.txt", ".txt$ !zz", "a/b/c[.txt]"},
+        {"a/b/c.txt", "zz | c", "a/b/[c].txt"},
+        {"notes.txt", "nts", "[n]o[t]e[s].txt"},
+        {"notes.txt", "", "notes.txt"},
+    };
+    for (size_t i = 0; i < sizeof all / sizeof *all; i++) {
+        world w = world_of(list_of(all[i][0]));
+        ranges marks = {0};
+        question q;
+        char text[99] = "", *to = text;
+        read_question(&w.in, all[i][1], &q);
+        add_marks(&w.in, &marks, w.view, how_many(w.list) - 1, &q, &(effort){INT64_MAX, NULL, false});
+        for (size_t at = 0, m = 0; at <= strlen(all[i][0]); at++) {
+            if (m < marks.n && marks.at[m].end == at + 1) *to++ = ']', m++;
+            if (m < marks.n && marks.at[m].start == at + 1) *to++ = '[';
+            *to++ = all[i][0][at];
+        }
+        if (strcmp(text, all[i][2])) printf("\"%s\" marks %s, not %s\n", all[i][1], text, all[i][2]), exit(1);
+        end_world(&w);
+    }
+}
+
+/* ---- Whatever the tables say, looking at one after the other says too ---- */
+
+static size_t random_name(char *to) {
+    static const char *const BITS[] = {"src", "main", "view", "test", "note", "a",    "b",   "ab",   "Foto", "READ",       "me",
+                                       "café", "cafe\u0301", "über", "日本", "2024", "7", "json", "rs", "txt", "-", "_",
+                                       ".",   " ",    ".",    "node", "Mode", "İ",    "index", "лес",  "(",    "x1",         "\xff"};
+    size_t n = 0;
+    if (!below(40)) {
+        while (n < 36) to[n++] = "0159aec"[below(7)];
+        return n;
+    }
+    for (size_t k = 1 + below(5); k--;) {
+        const char *bit = BITS[below(33)];
+        memcpy(to + n, bit, strlen(bit)), n += strlen(bit);
+    }
+    /* Those two are no names. */
+    if (n < 3 && !memcmp(to, "..", n)) to[n++] = 'a';
+    return n;
+}
+
+static void add_random(list *l, size_t count) {
+    arena a = {0};
+    map seen = {.in = &a};
+    folders all = {0};
+    ADD(&a, &all, NONE);
+    while (count--) {
+        /* Deep down if there are few, and side by side if there are many. */
+        uint32_t up = all.at[all.n - 1 - below(min_of(all.n, count < 100 ? 9 : SIZE_MAX))];
+        char name[64];
+        size_t n = random_name(name);
+        bool is_new;
+        map_at(&seen, hash_of(name, n) ^ mixed(up), &is_new);
+        facts f = {below(4) ? PLAIN_FILE : FOLDER, below(5) * 1000, (int64_t)below(4) * 100};
+        if (!is_new) continue;
+        uint32_t id = add(l, up, (str){name, n}, f);
+        if (f.kind == FOLDER) ADD(&a, &all, id);
+    }
+    drop(&a);
+}
+
+/* Something somebody might type looking for one of these. */
+static size_t random_word(arena *a, const list *l, char *to) {
+    static const char *const AROUND[][2] = {{"'", ""}, {"'", "'"}, {"^", ""}, {"", "$"}, {"^", "$"}, {"!", ""}, {"!", "$"}, {"/", ""}, {"", "/"}, {"", " | ab"}};
+    str path = path_of(a, l, (uint32_t)below(how_many(l)));
+    size_t from = below(path.n), n = min_of(1 + below(10), path.n - from), k = 0;
+    char word[16];
+    bool lose = !below(3);
+    for (size_t i = from; i < from + n; i++)
+        if (!strchr(" !'^$|\\", path.at[i]) && !(lose && !below(4))) word[k++] = path.at[i];
+    if (k > 1 && !below(4)) {
+        size_t i = below(k - 1);
+        char was = word[i];
+        if (below(2)) word[i] = 'e';
+        else word[i] = word[i + 1], word[i + 1] = was;
+    }
+    size_t what = below(14);
+    const char *const *around = what < 10 ? AROUND[what] : (const char *const[]){"", ""};
+    return (size_t)snprintf(to, 60, "%s%.*s%s", around[0], (int)k, word, around[1]);
+}
+
+/* One that has no tables. */
+static view *slow_view(list *l, int64_t at, const openings *opened) {
+    view *v = must(calloc(1, sizeof *v)), *quick = new_view(l, how_many(l), at, &(openings){0});
+    arena a = {0};
+    uses used = find_used(&a, quick, opened);
+    let_go_of_view(quick);
+    atomic_fetch_add(&l->users, 1);
+    *v = (view){.users = 1, .list = l, .names = new_table(l, 0, at, &used), .n = how_many(l), .made = at};
+    uint32_t *ids = TAKE(&v->in, uint32_t, v->n);
+    for (uint32_t i = 0; i < v->n; i++) ids[i] = i;
+    habits h = habits_of(&v->in, l, at, &used);
+    v->fresh = table_of_few(&v->in, &h, ids, v->n);
+    drop(&a);
+    return v;
+}
+
+static void test_random(uint64_t first, uint64_t rounds) {
+    for (uint64_t seed = first; seed < first + rounds; seed++) {
+        seed_with(seed);
+        list *l = new_list();
+        arena a = {0};
+        openings opened = {0};
+        add_random(l, (size_t[]){1, 8, 60, 900}[below(4)]);
+        for (size_t i = below(5); i--;)
+            ADD(&a, &opened, (opening){path_of(&a, l, (uint32_t)below(how_many(l))), NOON - (int64_t)below(5000000)});
+        view *quick = new_view(l, how_many(l), NOON, &opened), *slow = slow_view(l, NOON, &opened);
+        /* Half of it came later. What that is near to isn't known, so only what is found is compared. */
+        view *half = new_view(l, how_many(l) / 2, NOON, &opened), *later = renewed(half, NOON, &opened);
+        let_go_of_view(half);
+        for (int k = 0; k < 12; k++) {
+            char typed[200];
+            size_t n = random_word(&a, l, typed), most = (size_t[]){1, 3, 10, 50, SIZE_MAX}[below(5)];
+            if (!below(3)) typed[n++] = ' ', random_word(&a, l, typed + n);
+            only o = ANY;
+            size_t what = below(6);
+            if (what == 0) o.below = (uint32_t)below(how_many(l));
+            if (what == 1) o.kind = FOLDER;
+            if (what == 2) o.min_size = 2000, o.before = 300;
+            question q;
+            read_question(&a, typed, &q);
+            finds want = find_only(&a, slow, &q, o, most), got = find_only(&a, quick, &q, o, most);
+            bool fine = want.n == got.n;
+            for (uint32_t i = 0; i < got.n && fine; i++)
+                fine = got.at[i].cost == want.at[i].cost && (most != SIZE_MAX || got.at[i].id == want.at[i].id);
+            if (!fine) printf("seed %llu, \"%s\", %zu: %u and %u\n", (unsigned long long)seed, typed, most, got.n, want.n), exit(1);
+            finds some = find(&a, later, &q, o, most);
+            finds *each[] = {&got, &some};
+            for (int which = 0; which < 2; which++)
+                for (uint32_t i = 0; i < each[which]->n; i++) {
+                    uint32_t id = each[which]->at[i].id;
+                    ranges marks = {0};
+                    CHECK(allows(&o, quick, id));
+                    add_marks(&a, &marks, which ? later : quick, id, &q, &(effort){INT64_MAX, NULL, false});
+                    size_t len = path_of(&a, l, id).n;
+                    for (uint32_t m = 0; m < marks.n; m++)
+                        CHECK(marks.at[m].start < marks.at[m].end && marks.at[m].end <= len &&
+                              (!m || marks.at[m - 1].end < marks.at[m].start));
+                }
+        }
+        let_go_of_view(quick), let_go_of_view(slow), let_go_of_view(later), let_go_of_list(l);
+        drop(&a);
+    }
+}
+
+/* ---- Nothing takes long ---- */
+
+static void test_limits(void) {
+    seed_with(5);
+    list *l = new_list();
+    add_random(l, 13000);
+    world w = world_of(l);
+    const char *typed[] = {"src", "e", "main view", "!src", "txt$", "^main", "foto", "ab/view", "nodejosn", "qqzz", "", "2024 | лес", "!e", "src !a !e"};
+    for (int i = 0; i < 14; i++) {
+        question q;
+        arena a = {0};
+        read_question(&a, typed[i], &q);
+        finds all = find(&a, w.view, &q, ANY, SIZE_MAX);
+        map seen = {.in = &a};
+        for (uint32_t k = 0; k < all.n; k++) {
+            bool is_new;
+            map_at(&seen, all.at[k].id, &is_new);
+            CHECK(is_new && (!k || by_find(all.at + k - 1, all.at + k) < 0));
+        }
+        for (int k = 0; k < 5; k++) {
+            size_t most = (size_t[]){0, 1, 10, 70, 500}[k];
+            CHECK(find(&a, w.view, &q, ANY, most).n == min_of(most, all.n));
+        }
+        drop(&a);
+    }
+    end_world(&w);
+    w = world_of(new_list());
+    IS(&w, "src", ""), IS(&w, "", ""), IS(&w, "srcc mian", "");
+    end_world(&w);
+
+    /* As deep as it gets. */
+    l = new_list();
+    uint32_t at = NONE;
+    for (int i = 0; i < 12000; i++) at = add(l, at, str_of("d"), (facts){FOLDER, 0, 0});
+    add(l, at, str_of("target_file.txt"), (facts){PLAIN_FILE, 0, 0});
+    view *both[] = {new_view(l, how_many(l), NOON, &(openings){0}), slow_view(l, NOON, &(openings){0})};
+    const char *deep[] = {"d/target_file", "target", "tarqet_file", "d target", "target zzz", "^d/d/target"};
+    for (int i = 0; i < 12; i++) {
+        arena a = {0};
+        question q;
+        ranges marks = {0};
+        read_question(&a, deep[i / 2], &q);
+        finds all = find(&a, both[i % 2], &q, (only){at, -1, 0, 0}, 9);
+        CHECK(all.n == (i / 2 < 5));
+        if (all.n) add_marks(&a, &marks, both[i % 2], all.at[0].id, &q, &(effort){INT64_MAX, NULL, false});
+        drop(&a);
+    }
+    let_go_of_view(both[0]), let_go_of_view(both[1]), let_go_of_list(l);
+
+    /* How long it takes to say where a word was, is limited too. */
+    w = world_of(list_of("a/report.txt"));
+    char huge[4000] = "report | ";
+    for (int i = 9; i < 3999; i++) huge[i] = (char)('a' + i % 23);
+    question q;
+    ranges marks = {0};
+    read_question(&w.in, huge, &q);
+    effort some = {200000, NULL, false};
+    add_marks(&w.in, &marks, w.view, 1, &q, &some);
+    CHECK(marks.n == 1 && some.left > 0);
+    end_world(&w);
+
+    /* What might be tried in endless ways. */
+    enum { room = 200 };
+    char *paths = must(calloc(1, 20000)), *to = paths, *long_ones[8];
+    to += snprintf(to, room, "x/");
+    for (int i = 0; i < 455; i++) to += snprintf(to, room, "aaaaaaaa/");
+    to += snprintf(to, room, "aaaaaaaa|");
+    for (int i = 0; i < 120; i++) to += snprintf(to, room, "a ");
+    to += snprintf(to, room, "b.txt|a");
+    for (int i = 0; i < 1200; i++) *to++ = 'x';
+    to += snprintf(to, room, "b|");
+    for (int i = 0; i < 131; i++) to += snprintf(to, room, i ? "/main" : "main");
+    double start = now();
+    w = world_of(list_of(paths));
+    for (int i = 0; i < 8; i++) {
+        static const struct {
+            const char *first, *each, *last;
+            int times;
+        } made[] = {{"x", "a", "", 35},      {"", "a", "c", 40},   {"", "mian/", "x", 130}, {"", "main/", "main", 130},
+                    {"", "mian ", "", 60}, {"", "a ", "", 200}, {"", "a/", "aaaa", 300},  {"", "x", "", 5000}};
+        to = long_ones[i] = must(malloc(6000));
+        to += snprintf(to, room, "%s", made[i].first);
+        for (int k = 0; k < made[i].times; k++) to += snprintf(to, room, "%s", made[i].each);
+        snprintf(to, room, "%s", made[i].last);
+        question q;
+        read_question(&w.in, long_ones[i], &q);
+        finds all = find(&w.in, w.view, &q, ANY, 50);
+        for (uint32_t k = 0; k < all.n; k++) add_marks(&w.in, &(ranges){0}, w.view, all.at[k].id, &q, &(effort){INT64_MAX, NULL, false});
+        free(long_ones[i]);
+    }
+    CHECK(now() - start < 5);
+    end_world(&w), free(paths);
+
+    /* Many that are all but the same. Whatever is typed, it ends soon, and one that is called just that is there. */
+    l = new_list();
+    uint32_t in = add(l, NONE, str_of("many"), (facts){FOLDER, 0, 0});
+    for (int i = 0; i < 200000; i++) {
+        char name[80];
+        size_t n = (size_t)snprintf(name, sizeof name, "Report-2026-12-Quarterly-Export-%06d.pdf", i);
+        add(l, in, (str){name, n}, (facts){PLAIN_FILE, i == 199999 ? 500 : 0, 0});
+    }
+    w = world_of(l);
+    /* The one that isn't left out is found among all the others. */
+    for (int i = 0; i < 4; i++) {
+        const char *each[] = {"report", "'report", "pdf$", "reprot"};
+        arena a = {0};
+        question q;
+        effort e = {MOST_EFFORT / 5, NULL, false};
+        only big = {NONE, -1, 100, 0};
+        read_question(&a, each[i], &q);
+        finds all = search(&a, w.view, &q, big, 50, &e);
+        CHECK(all.n == 1 && size_of(l, all.at[0].id) == 500 && !e.cut_short);
+        drop(&a);
+    }
+    char page[5000] = "";
+    for (int i = 0; i < 600; i++) snprintf(page + strlen(page), 20, "r%d q ", i);
+    const char *hard[] = {"report-2026-12-quarterly-export-123456.pd", "reprot-2026-12-quarterly-exprot-1", "r e p o r t", "'e 'a 'o 'r 't",
+                          "a | e r | o s | t 1 | 2 3 | 4 5 | 6 7 | 8", "/r/e/p", "!e", page};
+    for (int i = 0; i < 8; i++) {
+        arena a = {0};
+        question q;
+        effort e = {MOST_EFFORT, NULL, false};
+        read_question(&a, hard[i], &q);
+        start = now();
+        finds all = search(&a, w.view, &q, ANY, 50, &e);
+        double took = now() - start;
+        if (took > 1) printf("\"%.40s\" took %.2f s\n", hard[i], took), exit(1);
+        CHECK(i || (all.n && !strcmp(path_of(&a, l, all.at[0].id).at, "/many/Report-2026-12-Quarterly-Export-123456.pdf")));
+        /* Nor does it go on when nobody waits for it. */
+        int32_t stop = 0;
+        finder_stop(&stop);
+        e = (effort){MOST_EFFORT, &stop, false}, start = now();
+        search(&a, w.view, &q, ANY, 50, &e);
+        CHECK(now() - start < .3);
+        drop(&a);
+    }
+    end_world(&w);
+}
+
+/* ---- What is on a disk ---- */
+
+static char here[PATH_MAX];
+static char *in_here(const char *name) {
+    static char all[4][PATH_MAX + 99];
+    static int i;
+    i = (i + 1) % 4;
+    snprintf(all[i], sizeof *all, "%s/%s", here, name);
+    return all[i];
+}
+
+typedef MANY(char *) texts_of_all;
+
+/* Everything in a list, sorted, to compare it. */
+static texts_of_all all_in(arena *a, const list *l) {
+    texts_of_all all = {0};
+    for (uint32_t id = 0; id < how_many(l); id++) {
+        if (is_gone(l, id)) continue;
+        str path = path_of(a, l, id);
+        char *text = take(a, path.n + 80);
+        bool is_file = l->kinds[id] == PLAIN_FILE;
+        snprintf(text, path.n + 80, "%s %d %llu %lld", path.at, l->kinds[id], is_file ? (unsigned long long)size_of(l, id) : 0,
+                is_file ? (long long)modified(l, id) : 0);
+        ADD(a, &all, text);
+    }
+    CHECK(all.n == living(l));
+    if (all.n) qsort(all.at, all.n, sizeof(char *), by_text);
+    return all;
+}
+
+static bool are_alike_now(const list *a, const list *b, bool say) {
+    arena in = {0};
+    texts_of_all x = all_in(&in, a), y = all_in(&in, b);
+    bool alike = x.n == y.n;
+    for (uint32_t i = 0; i < min_of(x.n, y.n); i++) {
+        if (!strcmp(x.at[i], y.at[i])) continue;
+        if (say) printf("%s is not %s\n", x.at[i], y.at[i]);
+        alike = false;
+        break;
+    }
+    drop(&in);
+    return alike;
+}
+
+static list *read_now(const rules *r) {
+    list *l = new_list();
+    walk w = new_walk(r, l);
+    read_everything(&w);
+    CHECK(!w.open);
+    return l;
+}
+
+static void remove_all(const char *path) {
+    struct stat is;
+    if (lstat(path, &is)) return;
+    if (S_ISDIR(is.st_mode)) {
+        DIR *d = opendir(path);
+        CHECK(d);
+        for (struct dirent *e; (e = readdir(d));) {
+            char more[4096];
+            if (!strcmp(e->d_name, ".") || !strcmp(e->d_name, "..")) continue;
+            CHECK(snprintf(more, sizeof more, "%s/%s", path, e->d_name) < 4096);
+            remove_all(more);
+        }
+        closedir(d);
+        CHECK(!rmdir(path));
+    } else CHECK(!unlink(path));
+}
+
+static void write_file(const char *path, size_t n) {
+    int file = open(path, O_WRONLY | O_CREAT | O_TRUNC, 0644);
+    CHECK(file >= 0 && write_all(file, "................................................................", n));
+    close(file);
+}
+
+/* Changes a random folder in some way. */
+static void change_something(const char *root) {
+    char path[4096], other[4096], name[80];
+    list *l = new_list();
+    rules r = rules_for((str){root, strlen(root)}, NULL, 0, 0);
+    walk w = new_walk(&r, l);
+    read_everything(&w);
+    arena a = {0};
+    folders all = {0};
+    size_t root_n = strlen(root);
+    for (uint32_t id = 0; id < how_many(l); id++)
+        if (l->kinds[id] == FOLDER && path_of(&a, l, id).n >= root_n) ADD(&a, &all, id);
+    for (size_t k = 1 + below(12); k--;) {
+        const char *folder = path_of(&a, l, all.at[below(all.n)]).at;
+        struct stat is;
+        if (stat(folder, &is) || strlen(folder) > 2000) continue;
+        name[random_name(name)] = 0;
+        /* A Mac only takes names that are text. */
+        if (!strcmp(name, ".") || !strcmp(name, "..") || (MAC && strchr(name, '\xff'))) continue;
+        snprintf(path, sizeof path, "%s/%s", folder, name);
+        snprintf(other, sizeof other, "%s/other %zu", path_of(&a, l, all.at[below(all.n)]).at, below(20));
+        switch (below(8)) {
+        case 0: case 1: remove_all(path), write_file(path, below(60)); break;
+        case 2: case 3: remove_all(path), CHECK(!mkdir(path, 0755)); write_file(strcat(path, "/inner"), 5); break;
+        case 4: remove_all(path), CHECK(!symlink("inner", path)); break;
+        case 5: remove_all(path); break;
+        case 6: if (strlen(folder) > root_n) remove_all(folder); break;
+        /* It, and all in it, goes somewhere else. */
+        default: if (strlen(folder) > root_n && lstat(other, &is)) (void)!rename(folder, other);
+        }
+    }
+    let_go_of_list(l), drop(&a), drop(&r.in);
+}
+
+static void test_follow(uint64_t first, uint64_t rounds) {
+    for (uint64_t seed = first; seed < first + rounds; seed++) {
+        seed_with(seed);
+        char *root = strdup(in_here("world"));
+        remove_all(root);
+        CHECK(!mkdir(root, 0755));
+        for (int i = 0; seed % 4 == 1 && i < 6000; i++) {
+            char path[4096];
+            if (!(i % 60)) snprintf(path, sizeof path, "%s/f%d", root, i / 60), CHECK(!mkdir(path, 0755));
+            snprintf(path, sizeof path, "%s/f%d/file %d.txt", root, i / 60, i), write_file(path, (size_t)i % 50);
+        }
+        finder f = {.root = str_of(root), .hold = 60, .until = now() + 1e6};
+        pthread_mutex_init(&f.lock, NULL), pthread_cond_init(&f.wake, NULL);
+        work w = {.f = &f};
+        str skip = str_of(strdup(in_here("world/src")));
+        rules r = rules_for(f.root, &skip, 1, 0);
+        change_something(root);
+        start_notes(&w.notes);
+        CHECK(read_again(&w, &r, root_now(&f)));
+        for (int k = 0; k < 10; k++) {
+            /* Only now and then all of it goes at once. */
+            if (k == 7 && seed % 4 == 1)
+                for (int i = 0; i < 60; i++) {
+                    char path[4096];
+                    snprintf(path, sizeof path, "%s/f%d", root, i), remove_all(path);
+                }
+            change_something(root);
+            CHECK(follow(&w, &r) != CANT_TELL);
+            list *l = read_now(&r);
+            /* A Mac may tell of it a moment later. */
+            for (int tries = 0; MAC && tries < 100 && !are_alike_now(w.list, l, false); tries++) {
+                nap(.03);
+                CHECK(follow(&w, &r) != CANT_TELL);
+            }
+            CHECK(are_alike_now(w.list, l, true));
+            /* And it is searched like one that was made from nothing. */
+            world old = {.list = w.list, .view = f.view};
+            world new = {.list = l, .view = new_view(l, how_many(l), (int64_t)clock_now(), &(openings){0})};
+            const char *typed[] = {"main", "src b", "innre", "!a", "other 1", "me", "view/test"};
+            for (int i = 0; i < 7; i++) {
+                question q;
+                read_question(&new.in, typed[i], &q);
+                finds x = find(&new.in, new.view, &q, ANY, SIZE_MAX), y = find(&new.in, old.view, &q, ANY, SIZE_MAX);
+                texts_of_all a = {0}, b = {0};
+                CHECK(x.n == y.n);
+                for (uint32_t n = 0; n < x.n; n++) {
+                    ADD(&new.in, &a, (char *)(uintptr_t)path_of(&new.in, l, x.at[n].id).at);
+                    ADD(&new.in, &b, (char *)(uintptr_t)path_of(&new.in, w.list, y.at[n].id).at);
+                }
+                if (x.n) qsort(a.at, a.n, sizeof(char *), by_text), qsort(b.at, b.n, sizeof(char *), by_text);
+                for (uint32_t n = 0; n < x.n; n++) CHECK(!strcmp(a.at[n], b.at[n]));
+            }
+            end_world(&new);
+        }
+        CHECK(w.list->gone_n < 4096);
+        end_notes(&w.notes);
+        let_go_of_view(f.view), let_go_of_list(w.list), drop(&w.used_in), drop(&r.in);
+        remove_all(root), free(root), free((char *)(uintptr_t)skip.at);
+    }
+}
+
+/* ---- Damaged files ---- */
+
+/* Lists that add up, by someone who means harm. */
+static void test_forged(void) {
+    char *path = strdup(in_here("forged")), long_name[2000];
+    memset(long_name, 'a', sizeof long_name);
+    str bad[] = {str_of(".."), str_of("."), str_of("../../etc"), str_of("/"), str_of(""), {long_name, sizeof long_name}};
+    about is, was = {.read = 1, .seen = 2, .options = 4};
+    /* Something that isn't in the folder that is searched, and what is deeper than any path. */
+    for (int i = 0; i < 4; i++) {
+        list *l = new_list();
+        uint32_t at = add(l, add(l, NONE, str_of("home"), (facts){FOLDER, 0, 0}), str_of("sam"), (facts){FOLDER, 0, 0});
+        if (i == 1) add(l, 0, str_of("else"), (facts){PLAIN_FILE, 0, 0});
+        if (i == 2) add(l, NONE, str_of("etc"), (facts){PLAIN_FILE, 0, 0});
+        for (int k = 0; i == 3 && k < 3000; k++) at = add(l, at, str_of("d"), (facts){FOLDER, 0, 0});
+        CHECK(save(l, path, was));
+        list *got = load(path, 4, str_of("/home/sam"), &is);
+        CHECK(!got == (i > 0));
+        let_go_of_list(got), let_go_of_list(l);
+    }
+    for (int i = 0; i < 7; i++) {
+        list *l = new_list();
+        uint32_t home = add(l, NONE, str_of("home"), (facts){FOLDER, 0, 0});
+        if (i < 6) add(l, home, bad[i], (facts){FOLDER, 0, 0});
+        CHECK(save(l, path, was));
+        list *got = load(path, 4, str_of("/"), &is);
+        CHECK(!got == (i < 6));
+        let_go_of_list(got), let_go_of_list(l);
+    }
+    list *none = new_list();
+    CHECK(save(none, path, was) && !load(path, 4, str_of("/"), &is));
+    let_go_of_list(none), unlink(path), free(path);
+}
+
+static void test_damage(uint64_t first, uint64_t rounds) {
+    test_forged();
+    char *path = strdup(in_here("list"));
+    for (uint64_t seed = first; seed < first + rounds; seed++) {
+        seed_with(seed);
+        list *l = new_list();
+        add_random(l, 1 + below(seed % 16 ? 2000 : 80000));
+        about was = {seed, 2, 3, 4, 5, 0}, is;
+        CHECK(save(l, path, was) && !load(path, 5, str_of("/"), &is));
+        list *same_one = load(path, 4, str_of("/"), &is);
+        CHECK(same_one && !memcmp(&was, &is, sizeof is));
+        CHECK(are_alike_now(l, same_one, true));
+        let_go_of_list(same_one), let_go_of_list(l);
+        for (int k = 0; k < 40; k++) {
+            int file = open(path, O_RDWR);
+            struct stat at;
+            CHECK(file >= 0 && !fstat(file, &at));
+            uint8_t *all = must(malloc((size_t)at.st_size + 9)), *before = must(malloc((size_t)at.st_size));
+            size_t n = (size_t)at.st_size;
+            CHECK(pread(file, all, n, 0) == at.st_size);
+            memcpy(before, all, n);
+            header h;
+            memcpy(&h, all, sizeof h);
+            size_t blocks_from = sizeof h, count = 0, sum = 0;
+            while (sizeof h + (count + 1) * sizeof(block) + sum < n) {
+                block b;
+                memcpy(&b, all + blocks_from + count * sizeof b, sizeof b);
+                sum += b.packed, count++;
+            }
+            bool with_hashes = k % 2;
+            size_t from = with_hashes && k % 4 == 1 ? blocks_from + count * sizeof(block) : 8;
+            if (from >= n) from = 8;
+            for (size_t i = 1 + below(3); i--;) all[from + below(n - from)] ^= (uint8_t)(1 << below(8));
+            if (k % 8 == 6) n = below(n);
+            if (k % 8 == 4) n += 3;
+            /* Even if all adds up, what is in there needn't make sense. */
+            if (with_hashes && n > blocks_from + count * sizeof(block)) {
+                memcpy(&h, all, sizeof h);
+                size_t block_at = blocks_from + count * sizeof(block);
+                for (size_t i = 0; i < count; i++) {
+                    block b;
+                    memcpy(&b, all + blocks_from + i * sizeof b, sizeof b);
+                    if (block_at + b.packed > n) break;
+                    b.hash = (uint32_t)hash_of(all + block_at, b.packed), block_at += b.packed;
+                    memcpy(all + blocks_from + i * sizeof b, &b, sizeof b);
+                }
+                h.blocks_hash = hash_of(all + blocks_from, count * sizeof(block));
+                h.hash = hash_of(&h, offsetof(header, hash));
+                memcpy(all, &h, sizeof h);
+            }
+            CHECK(!ftruncate(file, 0) && pwrite(file, all, n, 0) == (ssize_t)n);
+            list *got = load(path, h.about.options, str_of("/"), &is);
+            if (!with_hashes && got) printf("seed %llu, %d: a damaged file was taken\n", (unsigned long long)seed, k), exit(1);
+            if (got) {
+                world w = world_of(got);
+                ask(&w, "src main"), ask(&w, "e"), ask(&w, "!test");
+                end_world(&w);
+            }
+            CHECK(!ftruncate(file, 0) && pwrite(file, before, (size_t)at.st_size, 0) == at.st_size);
+            close(file), free(all), free(before);
+        }
+    }
+    unlink(path), free(path);
+}
+
+int main(int n, char **a) {
+    CHECK(n > 2 && realpath(a[1], here));
+    uint64_t rounds = n > 3 ? strtoull(a[3], NULL, 10) : 0, first = n > 4 ? strtoull(a[4], NULL, 10) : 0;
+    if (!strcmp(a[2], "fixed")) test_likely(), test_mac(), test_meant(), test_used(), test_words(), test_letters(), test_marks(), test_limits();
+    else if (!strcmp(a[2], "random")) test_random(first, rounds);
+    else if (!strcmp(a[2], "follow")) test_follow(first, rounds);
+    else if (!strcmp(a[2], "damage")) test_damage(first, rounds);
+    else return puts("not a test"), 1;
+    printf("%s: all fine\n", a[2]);
+}

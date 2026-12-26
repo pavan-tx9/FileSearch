@@ -1,0 +1,64 @@
+name: Tests
+on:
+  push:
+    branches: [main]
+  pull_request:
+concurrency:
+  group: ${{ github.workflow }}-${{ github.ref }}
+  cancel-in-progress: true
+permissions:
+  contents: read
+
+jobs:
+  macos:
+    runs-on: macos-15
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@v4
+      - run: Tests/CFinderTests/run.sh
+      - run: Tests/CFinderTests/run.sh checked
+      - run: swift test
+      - run: Tests/Ranking/run.sh
+      - name: The example app
+        run: swift build --package-path Examples/SwiftUI
+      - name: A real disk
+        run: |
+          swift build -c release
+          printf 'De\nsafari\nxcode\n\n' | .build/release/try-search
+
+  linux:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 20
+    strategy:
+      matrix:
+        cc: [gcc, clang]
+    env:
+      CC: ${{ matrix.cc }}
+    steps:
+      - uses: actions/checkout@v4
+      - run: Tests/CFinderTests/run.sh
+      - run: Tests/CFinderTests/run.sh checked
+      - run: Tests/Ranking/run.sh
+      - name: CMake, and an app that uses what it installed
+        run: |
+          cmake -B build && cmake --build build
+          cmake --install build --prefix "$PWD/build/installed"
+          mkdir build/app && cp Examples/C/find-files.c build/app/
+          cat > build/app/CMakeLists.txt <<'END'
+          cmake_minimum_required(VERSION 3.16)
+          project(app C)
+          find_package(finder REQUIRED)
+          add_executable(app find-files.c)
+          target_link_libraries(app PRIVATE finder::finder)
+          END
+          cmake -S build/app -B build/app/build -DCMAKE_PREFIX_PATH="$PWD/build/installed"
+          cmake --build build/app/build
+          printf 'standing\n\n' | build/app/build/app "$PWD" | grep standing.h
+
+  swift-on-linux:
+    runs-on: ubuntu-24.04
+    container: swift:6.2
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@v4
+      - run: swift test

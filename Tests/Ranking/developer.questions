@@ -1,0 +1,118 @@
+obs	Applications/Obsidian.app
+zed	Applications/Zed.app
+cur	Applications/Cursor.app
+bri	Users/elena/Clients/brightleaf	Users/elena/Clients/brightleaf/brightleaf-portal	Users/elena/Clients/brightleaf/brightleaf-api
+cop	Users/elena/Clients/copperline	Users/elena/Clients/copperline/copperline-etl
+inv	Users/elena/Documents/Invoices	Users/elena/Projects/invoicer
+dot	Users/elena/Projects/dotfiles
+gho	Applications/Ghostty.app
+not	Users/elena/Notes	System/Applications/Notes.app	Applications/Notion.app
+con	Users/elena/Documents/Contracts
+AppointmentCal	Users/elena/Clients/brightleaf/brightleaf-portal/src/components/AppointmentCalendar.tsx
+CohortHeat	Users/elena/Clients/kestrel/kestrel-dashboard/src/charts/CohortHeatmap.tsx
+LocationTrack	Users/elena/Clients/copperline/fleet-ios/FleetDriver/Services/LocationTracker.swift
+DispatchBoard	Users/elena/Clients/copperline/fleet-dispatch/apps/web/src/components/DispatchBoard.tsx
+CopayEst	Users/elena/Clients/brightleaf/brightleaf-portal/src/components/CopayEstimator.tsx
+BarcodeScan	Users/elena/Clients/copperline/fleet-ios/FleetDriver/Views/BarcodeScannerView.swift
+clearinghouse	Users/elena/Clients/brightleaf/brightleaf-api/app/services/clearinghouse_837.py	Users/elena/Clients/brightleaf/brightleaf-docs/Clearinghouse_EDI_837_Spec.pdf
+ProofOfDeliv	Users/elena/Clients/copperline/fleet-ios/FleetDriver/Views/ProofOfDeliveryView.swift
+CartDrawer	Users/elena/Clients/solis/solis-storefront/src/components/CartDrawer.tsx
+Brewfile	Users/elena/Projects/dotfiles/Brewfile
+pdf brightleaf nov	Users/elena/Documents/Invoices/2026/INV-2026-041_Brightleaf_Nov.pdf
+webhooks stripe	Users/elena/Clients/brightleaf/brightleaf-portal/src/lib/stripe/webhooks.ts
+signed tax 2025	Users/elena/Documents/Taxes/2025/2025_Federal_Tax_Return_signed.pdf
+restore backup postgres	Users/elena/Notes/Tech/PostgreSQL backup restore.md
+signed nda copperline	Users/elena/Documents/Contracts/Copperline_NDA_signed.pdf
+2026 resume elena	Users/elena/Documents/Personal/Elena_Vasquez_Resume_2026.pdf	Users/elena/Downloads/Résumé_Elena_2026.pdf
+vacuum postgres blog	Users/elena/Projects/elenavasquez.dev/content/blog/postgres-vacuum-notes.md
+rates hourly 2026	Users/elena/Notes/Finance/Hourly rates 2026-2027.md
+reconcile invoice	Users/elena/Clients/copperline/copperline-etl/pipelines/invoice_reconcile.py
+signed hipaa baa	Users/elena/Clients/brightleaf/brightleaf-docs/HIPAA_BAA_final_signed.pdf
+deductions office home	Users/elena/Documents/Taxes/2026/home_office_deductions_2026.numbers
+slow queries prod	Users/elena/Downloads/2026-12-19_prod_slow_queries.csv
+copperline manifest	Users/elena/Clients/copperline/fleet-dispatch/apps/web/src/routes/manifest.ts
+brightleaf session	Users/elena/Clients/brightleaf/brightleaf-portal/src/lib/auth/session.ts	Users/elena/Clients/brightleaf/brightleaf-portal-wt-sso/src/lib/auth/session.ts
+sso session	Users/elena/Clients/brightleaf/brightleaf-portal-wt-sso/src/lib/auth/session.ts
+brightleaf billing page	Users/elena/Clients/brightleaf/brightleaf-portal/src/app/billing/page.tsx
+copperline billing	Users/elena/Clients/copperline/fleet-dispatch/apps/web/src/routes/billing.ts
+invoicer main	Users/elena/Projects/invoicer/src/main.rs
+invoicer tax	Users/elena/Projects/invoicer-wt-tax/src/tax.rs
+notes xcode signing	Users/elena/Notes/Tech/Xcode signing troubleshooting.md
+cursor settings	Users/elena/Library/Application Support/Cursor/User/settings.json
+code settings	Users/elena/Library/Application Support/Code/User/settings.json
+ghostty config	Users/elena/.config/ghostty/config	Users/elena/Projects/dotfiles/ghostty/config
+nvim init	Users/elena/.config/nvim/init.lua	Users/elena/Projects/dotfiles/nvim/init.lua
+ssh config	Users/elena/.ssh/config
+homebrew postgres conf	opt/homebrew/etc/postgresql@16/postgresql.conf
+kestrel archive heatmap	Users/elena/Clients/Archive/kestrel-v1/src/charts/CohortHeatmap.tsx
+fork fastapi routing	Users/elena/oss/forks/fastapi/fastapi/routing.py
+eligibilty	Users/elena/Clients/brightleaf/brightleaf-api/app/routers/eligibility.py	Users/elena/Clients/brightleaf/brightleaf-api/tests/test_eligibility.py
+geofnce	Users/elena/Clients/copperline/fleet-dispatch/apps/worker/src/geofence.ts
+reconsile	Users/elena/Clients/copperline/copperline-etl/pipelines/invoice_reconcile.py
+retantion	Users/elena/Clients/kestrel/kestrel-dashboard/src/charts/RetentionCurve.tsx
+haversin	Users/elena/Clients/copperline/fleet-dispatch/packages/shared/src/geo/haversine.ts
+architecure	Users/elena/Clients/brightleaf/brightleaf-docs/architecture-v2.excalidraw
+subcontracter	Users/elena/Documents/Contracts/Subcontractor_Agreement_Marco.pdf
+kestrel terminaton	Users/elena/Documents/Contracts/Kestrel_Termination_Notice.pdf
+karabner	Users/elena/.config/karabiner/karabiner.json
+idempotncy	Users/elena/Notes/Tech/Stripe webhook idempotency.md
+brighleaf bilng	Users/elena/Clients/brightleaf/brightleaf-portal/src/app/billing/page.tsx	Users/elena/Clients/brightleaf/brightleaf-portal/src/app/billing
+coperline manfest	Users/elena/Clients/copperline/fleet-dispatch/apps/web/src/routes/manifest.ts
+postgrs bakup	Users/elena/Notes/Tech/PostgreSQL backup restore.md	Users/elena/Backups/postgres
+swft concurency	Users/elena/Projects/elenavasquez.dev/content/blog/swift-concurrency-pitfalls.md
+doker colma	Users/elena/Notes/Tech/Docker Colima Apple Silicon.md
+merucry busines	Users/elena/Documents/Banking/Mercury_Business_2026-12.pdf	Users/elena/Documents/Banking/Mercury_Business_2026-11.pdf	Users/elena/Documents/Banking/Mercury_Business_2026-10.pdf
+prooxyjump cheetsheet	Users/elena/Notes/Tech/SSH proxyjump cheatsheet.md
+kestrl dashbord	Users/elena/Clients/kestrel/kestrel-dashboard
+vscode	Applications/Visual Studio Code.app
+ddia	Users/elena/Notes/Reading/Designing Data-Intensive Applications.md
+msa brightleaf	Users/elena/Documents/Contracts/Brightleaf_MSA_2025_signed.pdf	Users/elena/Clients/brightleaf/brightleaf-docs/Brightleaf_MSA_2025_signed.pdf
+sow q4	Users/elena/Documents/Contracts/Brightleaf_SOW_2026_Q4_executed.pdf	Users/elena/Clients/brightleaf/brightleaf-docs/Brightleaf_SOW_Q4_2026.pdf
+w9	Users/elena/Documents/Invoices/W9_Elena_Vasquez_2026.pdf
+ein	Users/elena/Documents/Banking/EIN_Confirmation_CP575.pdf
+bol parser	Users/elena/Clients/copperline/copperline-etl/pipelines/bol_parser.py
+eob parser	Users/elena/Clients/brightleaf/brightleaf-api/app/services/pdf_eob_parser.py
+ppro	Applications/Pixelmator Pro.app
+am	System/Applications/Utilities/Activity Monitor.app
+TablePlus	Applications/TablePlus.app
+CleanShot	Applications/CleanShot X.app
+1Password	Applications/1Password.app
+Activity Monitor	System/Applications/Utilities/Activity Monitor.app
+Disk Utility	System/Applications/Utilities/Disk Utility.app
+System Settings	System/Applications/System Settings.app
+Visual Studio Code	Applications/Visual Studio Code.app
+Proxyman	Applications/Proxyman.app
+Xcode	Applications/Xcode.app
+Raycast	Applications/Raycast.app
+brightleaf-portal	Users/elena/Clients/brightleaf/brightleaf-portal
+fleet-dispatch	Users/elena/Clients/copperline/fleet-dispatch
+DerivedData	Users/elena/Library/Developer/Xcode/DerivedData
+CoreSimulator	Users/elena/Library/Developer/CoreSimulator
+Contracts	Users/elena/Documents/Contracts
+solis-storefront	Users/elena/Clients/solis/solis-storefront
+.zshrc	Users/elena/.zshrc
+.gitconfig	Users/elena/.gitconfig
+schema.prisma	Users/elena/Clients/brightleaf/brightleaf-portal/prisma/schema.prisma	Users/elena/Clients/brightleaf/brightleaf-portal-wt-sso/prisma/schema.prisma
+invoice tracker xlsx	Users/elena/Documents/Invoices/invoice-tracker-2026.xlsx
+unpaid csv	Users/elena/Documents/Invoices/unpaid-invoices.csv
+freight rollup sql	Users/elena/Clients/copperline/copperline-etl/sql/monthly_freight_rollup.sql
+brightleaf sqlite	Users/elena/Databases/brightleaf_local.sqlite
+env secrets age	Users/elena/Backups/env-secrets-encrypted-2026.age
+~/Documents/Contracts	Users/elena/Documents/Contracts
+~/Documents/Taxes/2025	Users/elena/Documents/Taxes/2025
+~/Notes/Daily/2026-12-24	Users/elena/Notes/Daily/2026-12-24.md
+src/lib/auth/saml	Users/elena/Clients/brightleaf/brightleaf-portal-wt-sso/src/lib/auth/saml.ts
+infra/terraform/rds	Users/elena/Clients/copperline/fleet-dispatch/infra/terraform/rds.tf
+.config/starship.toml	Users/elena/.config/starship.toml
+INV-2026-041	Users/elena/Documents/Invoices/2026/INV-2026-041_Brightleaf_Nov.pdf
+1099 brightleaf 2025	Users/elena/Documents/Taxes/2025/1099-NEC_Brightleaf_2025.pdf
+1040ES Q3	Users/elena/Documents/Taxes/2026/2026_Q3_1040ES_receipt.pdf
+Screenshot 2026-12-24	Users/elena/Desktop/Screenshot 2026-12-24 at 09.45.31.png
+brightleaf 2026-12-25	Users/elena/Backups/postgres/brightleaf_2026-12-25.sql.gz
+DSCF8812	Users/elena/Pictures/2026-10_Kyoto/DSCF8812.RAF	Users/elena/Pictures/2026-10_Kyoto/DSCF8812_edit.jpg
+catalogo otono	Users/elena/Clients/solis/solis-assets/Catálogo_Otoño_2026.pdf
+factura solis 11	Users/elena/Clients/solis/solis-assets/Factura_Solís_2026-11.pdf
+reunion solis	Users/elena/Notes/Clients/Solís reunión noviembre.md
+cafe madrid	Users/elena/Downloads/Café_Receipt_Madrid.pdf
+東京	Users/elena/Notes/Personal/東京旅行メモ.md
+recetas invierno	Users/elena/Notes/Personal/Recetas de invierno.md

@@ -1,0 +1,404 @@
+/* What changed on this computer since its paths were read, so that a search has what was made a moment ago.
+ *
+ * Whatever is added to a folder, taken out of it or renamed in it changes the folder itself. So it is enough to look at
+ * the folders that are known, which takes a fraction of the time it takes to read what is in them. A Mac notes the
+ * changes itself, for as long as it is asked to. */
+#ifndef FINDER_FOLLOW_H
+#define FINDER_FOLLOW_H
+
+#include "read.h"
+#include "search.h"
+
+enum {
+    /* If more folders than this changed, reading everything again is no more work. */
+    MOST_CHANGED = 20000,
+    /* How many threads go through the folders. */
+    LOOKERS = 6,
+    /* Clocks and disks aren't more exact than so many seconds. */
+    SLACK = 2
+};
+
+typedef MANY(uint32_t) folders;
+
+/* ---- What a Mac noted ---- */
+
+#ifdef __APPLE__
+/* A few of Apple's functions, so that nothing else of theirs is needed. */
+extern const char kCFTypeArrayCallBacks[];
+extern const void *CFStringCreateWithCString(const void *, const char *, uint32_t);
+extern const void *CFArrayCreate(const void *, const void **, long, const void *);
+extern void CFRelease(const void *);
+typedef void on_change(const void *, void *, size_t, void *, const uint32_t *, const uint64_t *);
+extern void *FSEventStreamCreate(const void *, on_change *, const void *, const void *, uint64_t, double, uint32_t);
+extern void FSEventStreamSetDispatchQueue(void *, void *);
+extern unsigned char FSEventStreamStart(void *);
+extern void FSEventStreamFlushSync(void *);
+extern void FSEventStreamStop(void *);
+extern void FSEventStreamInvalidate(void *);
+extern void FSEventStreamRelease(void *);
+extern void *dispatch_queue_create(const char *, const void *);
+extern void dispatch_sync_f(void *, void *, void (*)(void *));
+extern void dispatch_release(void *);
+
+typedef struct {
+    void *stream, *queue;
+    pthread_mutex_t lock;
+    /* Of everything that changed after this, there is a note. */
+    double since;
+    arena in;
+    MANY(struct { str path; double at; }) all;
+    map by_hash;
+} notes;
+
+static void forget_notes(notes *n) {
+    drop(&n->in);
+    memset(&n->all, 0, sizeof n->all);
+    n->by_hash = (map){.in = &n->in}, n->since = clock_now();
+}
+
+static void on_changes(const void *stream, void *with, size_t count, void *paths, const uint32_t *flags, const uint64_t *ids) {
+    enum { MUST_LOOK_BELOW = 1 };
+    notes *n = with;
+    (void)stream, (void)ids;
+    pthread_mutex_lock(&n->lock);
+    for (size_t i = 0; i < count; i++) {
+        str path = str_of(((const char **)paths)[i]), data = str_of("/System/Volumes/Data");
+        /* It isn't known what changed, or it is too much. */
+        if (flags[i] & MUST_LOOK_BELOW || n->all.n > MOST_CHANGED) forget_notes(n);
+        if (is_in(path, data)) path.at += data.n, path.n -= data.n;
+        while (path.n > 1 && path.at[path.n - 1] == '/') path.n--;
+        bool is_new;
+        uint32_t *at = map_at(&n->by_hash, hash_of(path.at, path.n), &is_new);
+        if (is_new) {
+            *at = n->all.n;
+            ADD(&n->in, &n->all, (__typeof__(*n->all.at)){{copy_of(&n->in, path), path.n}, 0});
+        }
+        n->all.at[*at].at = clock_now();
+    }
+    pthread_mutex_unlock(&n->lock);
+}
+
+static void nothing(void *with) { (void)with; }
+
+static void end_stream(notes *n) {
+    FSEventStreamInvalidate(n->stream);
+    /* Whatever `on_changes` was in the middle of is done after this. */
+    dispatch_sync_f(n->queue, NULL, nothing);
+    FSEventStreamRelease(n->stream), dispatch_release(n->queue);
+    n->stream = NULL;
+}
+
+/* From now on, all changes are noted. Before the paths are read, so that nothing is missed. */
+static void start_notes(notes *n) {
+    enum { UTF8 = 0x08000100, AT_ONCE = 2 };
+    pthread_mutex_init(&n->lock, NULL);
+    pthread_mutex_lock(&n->lock);
+    forget_notes(n);
+    pthread_mutex_unlock(&n->lock);
+    const void *root = CFStringCreateWithCString(NULL, "/", UTF8);
+    const void *roots = CFArrayCreate(NULL, &root, 1, kCFTypeArrayCallBacks);
+    struct {
+        long version;
+        void *with;
+        const void *others[3];
+    } context = {0, n, {NULL}};
+    n->stream = FSEventStreamCreate(NULL, on_changes, &context, roots, UINT64_MAX, 0.5, AT_ONCE);
+    CFRelease(roots), CFRelease(root);
+    if (!n->stream) return;
+    n->queue = dispatch_queue_create("finder.changes", NULL);
+    FSEventStreamSetDispatchQueue(n->stream, n->queue);
+    if (!FSEventStreamStart(n->stream)) end_stream(n);
+}
+
+static void end_notes(notes *n) {
+    if (n->stream) FSEventStreamStop(n->stream), end_stream(n);
+    pthread_mutex_destroy(&n->lock);
+    drop(&n->in);
+}
+
+/* Adds the folders something changed in since then. False if that isn't known. */
+static bool add_noted(notes *n, const view *v, double since, arena *a, folders *to) {
+    if (!n->stream) return false;
+    /* Waits until all is noted that macOS told of. What it tells later has a later time, and is there the next time. */
+    FSEventStreamFlushSync(n->stream);
+    pthread_mutex_lock(&n->lock);
+    bool known = n->since <= since;
+    trail way = {0};
+    uint32_t id;
+    for (uint32_t i = 0; i < n->all.n && known; i++)
+        if (n->all.at[i].at >= since && find_path(v, &way, n->all.at[i].path, &id)) ADD(a, to, id);
+    pthread_mutex_unlock(&n->lock);
+    return known;
+}
+#else
+typedef struct {
+    int none;
+} notes;
+static void start_notes(notes *n) { (void)n; }
+static void end_notes(notes *n) { (void)n; }
+static bool add_noted(notes *n, const view *v, double since, arena *a, folders *to) {
+    (void)n, (void)v, (void)since, (void)a, (void)to;
+    return false;
+}
+#endif
+
+/* ---- Looking at each folder ---- */
+
+typedef struct {
+    const view *v;
+    disks disks;
+    int64_t since;
+    size_t each;
+    pthread_mutex_t lock;
+    arena *to_in;
+    folders *to;
+} look_work;
+
+static void look_if_new(look_work *w, const char *path, uint32_t id) {
+    struct stat is;
+    if (lstat(path, &is) || is.st_ctime < w->since || !S_ISDIR(is.st_mode) || !is_on(&w->disks, is.st_dev)) return;
+    pthread_mutex_lock(&w->lock);
+    ADD(w->to_in, w->to, id);
+    pthread_mutex_unlock(&w->lock);
+}
+
+/* Those are in an order in which each folder comes right before what is in it, so only a little of the path changes. */
+static void look_part(void *of, size_t part) {
+    look_work *w = of;
+    const list *l = w->v->list;
+    const table *t = w->v->names;
+    /* Of the folders above: how long their paths are, and where what is in them ends. */
+    enum { DEEPEST = 2048 };
+    struct {
+        uint32_t end, len;
+    } way[DEEPEST];
+    char path[LONGEST_PATH];
+    uint32_t deep = 0, at = (uint32_t)(part * w->each), end = (uint32_t)min_of(at + w->each, t->entries);
+    arena a = {0};
+    folders above = {0};
+    if (at < end)
+        for (uint32_t up = l->spots[t->nested[at]].folder; up != NONE; up = l->spots[up].folder) ADD(&a, &above, up);
+    /* First the way to where this part starts. */
+    for (uint32_t next = above.n; at < end || next;) {
+        bool is_way = next;
+        uint32_t id = is_way ? above.at[--next] : t->nested[at], place = t->at[id], below = place + 1 + t->below[id];
+        while (deep && way[deep - 1].end <= place) deep--;
+        uint32_t from = deep ? way[deep - 1].len : 0;
+        str name = name_of(l, id);
+        if (l->kinds[id] != FOLDER) {
+            at++;
+            continue;
+        }
+        if (is_gone(l, id) || deep == DEEPEST || from + name.n + 2 > sizeof path) {
+            /* Nor is anything in it. */
+            at = (uint32_t)max_of(at, below), next = 0;
+            continue;
+        }
+        path[from] = '/';
+        memcpy(path + from + 1, name.at, name.n + 1);
+        way[deep].end = below, way[deep++].len = from + 1 + (uint32_t)name.n;
+        if (is_way) continue;
+        look_if_new(w, path, id);
+        at++;
+    }
+    drop(&a);
+}
+
+static void look_at_all(const view *v, disks d, double since, arena *a, folders *to) {
+    enum { PARTS = 64 };
+    look_work w = {.v = v, .disks = d, .since = (int64_t)since - SLACK, .to_in = a, .to = to};
+    pthread_mutex_init(&w.lock, NULL);
+    w.each = v->names->entries / PARTS + 1;
+    share(PARTS, LOOKERS, look_part, &w);
+    arena some = {0};
+    for (uint32_t id = v->from; id < v->n; id++)
+        if (v->list->kinds[id] == FOLDER && !is_gone(v->list, id)) look_if_new(&w, path_of(&some, v->list, id).at, id);
+    look_if_new(&w, "/", NONE);
+    drop(&some);
+    pthread_mutex_destroy(&w.lock);
+}
+
+/* ---- Putting in what changed ---- */
+
+/* All that is in a folder now. */
+typedef struct {
+    arena in;
+    MANY(entry) are;
+    str path;
+    uint32_t id;
+    bool fine;
+} listing;
+
+typedef struct {
+    const rules *rules;
+    const list *list;
+    disks disks;
+    listing *all;
+    uint32_t n;
+    _Atomic uint32_t next;
+} listing_work;
+
+static void keep_entries(void *with, reader *r) {
+    listing *to = with;
+    for (uint32_t i = 0; i < r->are.n; i++) {
+        entry e = r->are.at[i];
+        e.name.at = copy_of(&to->in, e.name);
+        ADD(&to->in, &to->are, e);
+    }
+}
+
+static void list_some(void *of, size_t part) {
+    listing_work *w = of;
+    reader r = new_reader(w->disks);
+    (void)part;
+    for (uint32_t i; (i = atomic_fetch_add(&w->next, 1)) < w->n;) {
+        listing *to = w->all + i;
+        struct stat is;
+        to->path = path_of(&to->in, w->list, to->id);
+        /* Those that aren't there any more are left out. */
+        if (stays_out(w->rules, to->path)) continue;
+        int flags = O_RDONLY | O_DIRECTORY | O_CLOEXEC | (same(to->path, w->rules->root) ? 0 : O_NOFOLLOW);
+        int folder = open(to->path.at, flags);
+        if (folder < 0) {
+            /* What is in there isn't for this app any more. */
+            to->fine = errno == EACCES || errno == EPERM;
+            continue;
+        }
+        if (!fstat(folder, &is) && is_on(&w->disks, is.st_dev)) {
+            begin_reading(&r, folder);
+            to->fine = read_folder(&r, keep_entries, to);
+        }
+        close(folder);
+    }
+    end_reader(&r);
+}
+
+typedef struct {
+    arena in;
+    const rules *rules;
+    const view *v;
+    disks disks;
+    folders look;
+    /* Those that were listed or will be. */
+    map met;
+    uint32_t asked;
+    /* Whether anything changed, or there is no more room. */
+    bool news, full;
+} catching_up;
+
+static void look_into(catching_up *c, uint32_t folder) {
+    bool is_new;
+    map_at(&c->met, folder, &is_new);
+    if (is_new) ADD(&c->in, &c->look, folder);
+}
+
+/* It is gone, with all that was in it when the many were looked at. */
+static void cross_out_all(const view *v, uint32_t id) {
+    cross_out(v->list, id);
+    if (id >= v->from) return;
+    const table *t = v->names;
+    for (uint32_t at = t->at[id] + 1, end = at + t->below[id]; at < end; at++) cross_out(v->list, t->nested[at]);
+}
+
+/* Whether these are still what they were. What is in a file can change without anything else that tells of it. */
+static void look_at_these(catching_up *c, const uint32_t *ids, uint32_t n) {
+    list *l = c->v->list;
+    for (uint32_t i = 0; i < n; i++) {
+        uint32_t id = ids[i];
+        struct stat is;
+        if (id >= c->v->n || l->kinds[id] != PLAIN_FILE || is_gone(l, id)) continue;
+        if (lstat(path_of(&c->in, l, id).at, &is) || !S_ISREG(is.st_mode)) {
+            look_into(c, l->spots[id].folder);
+            continue;
+        }
+        facts now = {PLAIN_FILE, (uint64_t)is.st_size, is.st_mtime};
+        if (noted_size(l, id) == now.size && modified(l, id) == now.modified) continue;
+        set_facts(l, id, now);
+        c->news = true;
+    }
+}
+
+/* Compares something that was in the folder with what is there now. */
+static void compare(catching_up *c, listing *now, const map *by_hash, bool *met, uint32_t id) {
+    list *l = c->v->list;
+    if (is_gone(l, id)) return;
+    str name = name_of(l, id);
+    uint64_t hash = hash_of(name.at, name.n);
+    const uint32_t *at;
+    while ((at = map_find(by_hash, hash)) && !same(now->are.at[*at].name, name)) hash++;
+    const entry *e = at ? now->are.at + *at : NULL;
+    /* If it is something else now, it comes back as that. */
+    if (!e || e->facts.kind != l->kinds[id]) {
+        cross_out_all(c->v, id);
+        c->news = true;
+        return;
+    }
+    met[*at] = true;
+    /* Another folder may have taken its place, and be as old. */
+    facts was = {l->kinds[id], noted_size(l, id), modified(l, id)};
+    bool other_time = was.modified != e->facts.modified && (e->facts.modified || was.kind == PLAIN_FILE);
+    bool changed = (was.kind == PLAIN_FILE || was.kind == FOLDER) && (other_time || was.size != e->facts.size);
+    if (!changed) return;
+    set_facts(l, id, e->facts);
+    c->news = true;
+    if (was.kind == FOLDER && e->here) look_into(c, id);
+}
+
+static void put_in_list(catching_up *c, listing *now, const folders *later) {
+    list *l = c->v->list;
+    /* Something above it is gone. */
+    if (!now->fine || (now->id != NONE && is_gone(l, now->id))) return;
+    map by_hash = {.in = &now->in};
+    bool *met = ZEROS(&now->in, bool, now->are.n + 1), watched = is_watched(c->rules, now->path);
+    for (uint32_t i = 0; i < now->are.n; i++) {
+        const entry *e = now->are.at + i;
+        uint64_t hash = e->hash;
+        bool is_new;
+        uint32_t *at;
+        if ((met[i] = now->path.n + 1 + e->name.n >= LONGEST_PATH)) continue;
+        if ((met[i] = watched && is_skipped(c->rules, joined(&now->in, now->path, e->name.at)))) continue;
+        while (at = map_at(&by_hash, hash, &is_new), !is_new && !same(now->are.at[*at].name, e->name)) hash++;
+        /* Some disks tell of the same one twice while it changes. */
+        if (!is_new) met[i] = true;
+        else *at = i;
+    }
+    for (uint32_t id = NONE; (id = next_inside(c->v, now->id, id)) != NONE;) compare(c, now, &by_hash, met, id);
+    for (uint32_t i = 0; i < later->n; i++)
+        if (l->spots[later->at[i]].folder == now->id) compare(c, now, &by_hash, met, later->at[i]);
+    for (uint32_t i = 0; i < now->are.n && !c->full; i++) {
+        const entry *e = now->are.at + i;
+        if (met[i]) continue;
+        uint32_t id = add_hashed(l, now->id, e->name, e->hash, e->facts);
+        c->news = true;
+        if (id == NONE) c->full = true;
+        else if (e->here && e->facts.kind == FOLDER) look_into(c, id);
+    }
+}
+
+/* Lists the folders in `look`, and those in them that are new, and puts what changed into the list. False if that is too
+ * much. */
+static bool catch_up(catching_up *c) {
+    list *l = c->v->list;
+    while (c->look.n && !c->full) {
+        folders some = c->look;
+        memset(&c->look, 0, sizeof c->look);
+        if ((c->asked += some.n) > MOST_CHANGED) return false;
+        listing_work w = {.rules = c->rules, .list = l, .disks = c->disks, .n = some.n};
+        w.all = ZEROS(&c->in, listing, some.n);
+        for (uint32_t i = 0; i < some.n; i++) w.all[i].id = some.at[i];
+        share(min_of(some.n, LOOKERS), LOOKERS, list_some, &w);
+        /* What came later is in no order. Of that, only what is in one of these matters. */
+        folders later = {0};
+        for (uint32_t id = c->v->from, n = how_many(l); id < n; id++)
+            if (map_find(&c->met, l->spots[id].folder)) ADD(&c->in, &later, id);
+        for (uint32_t i = 0; i < some.n; i++) put_in_list(c, w.all + i, &later), drop(&w.all[i].in);
+        /* All that is in something that is gone. A folder comes before that. */
+        for (uint32_t id = c->v->from, n = how_many(l); id < n; id++) {
+            uint32_t folder = l->spots[id].folder;
+            if (folder != NONE && is_gone(l, folder)) cross_out(l, id);
+        }
+    }
+    return !c->full;
+}
+
+#endif

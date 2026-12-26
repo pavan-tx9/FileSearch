@@ -1,0 +1,262 @@
+import CFinder
+import Foundation
+
+/// Finds files by name and path, as they are typed.
+///
+///     let search = try FileSearch()
+///     search.changed = { model.searchAgain() }
+///     search.begin()                                  // the search field opens
+///     let found = await search.results("report pdf")  // nil if the task was cancelled, as there is a newer one
+///     search.end()                                    // the search field closes
+///
+/// Keep one for as long as the app runs. While nobody searches it uses no processor time and next to no memory.
+/// `finder.h` says more about each of these.
+public final class FileSearch: @unchecked Sendable {
+    /// Folders macOS asks its user about before an app may read them.
+    public struct HomeFolders: OptionSet, Sendable {
+        public let rawValue: UInt32
+        public init(rawValue: UInt32) { self.rawValue = rawValue }
+        public static let desktop = HomeFolders(rawValue: 1)
+        public static let documents = HomeFolders(rawValue: 2)
+        public static let downloads = HomeFolders(rawValue: 4)
+    }
+
+    public enum Kind: Int32, Sendable {
+        case folder = 1, file, link
+        /// Such as a pipe or a device.
+        case other
+    }
+
+    public enum State: Int32, Sendable {
+        /// Nobody searches, and nothing is in memory.
+        case resting
+        /// The saved list is being loaded, which takes a moment.
+        case loading
+        /// Everything is read, which is only needed the first time and now and then. What was found so far can be searched.
+        case reading
+        case ready
+        /// `root` isn't there, or can't be read. While someone searches, it is looked for again.
+        case failed
+    }
+
+    public struct Status: Sendable {
+        public let state: State
+        /// How many files and folders there are, so far.
+        public let count: Int
+        /// Folders that couldn't be read.
+        public let unread: Int
+        /// These weren't read, so that macOS doesn't ask. See `allow`.
+        public let leftOut: HomeFolders
+    }
+
+    public struct Filter: Sendable {
+        /// Only what is somewhere below this folder.
+        public var below: URL?
+        public var kind: Kind?
+        public var minimumSize: Int = 0
+        public var unchangedSince: Date?
+        public init(below: URL? = nil, kind: Kind? = nil, minimumSize: Int = 0, unchangedSince: Date? = nil) {
+            (self.below, self.kind, self.minimumSize, self.unchangedSince) = (below, kind, minimumSize, unchangedSince)
+        }
+    }
+
+    public struct Hit: Identifiable, Hashable, Sendable {
+        public var id: String { path }
+        public let path: String
+        public let kind: Kind
+        /// 0 for folders.
+        public let size: Int
+        public let modified: Date
+        /// Where in `path` the name starts, and what to highlight in it, in bytes of its UTF-8.
+        public let nameStart: Int
+        public let marks: [Range<Int>]
+
+        public var name: String { String(decoding: path.utf8.dropFirst(nameStart), as: UTF8.self) }
+        public var url: URL { URL(fileURLWithPath: path, isDirectory: kind == .folder) }
+
+        /// The same as `marks`, to be used with `path`.
+        public var highlights: [Range<String.Index>] {
+            let at = { self.path.utf8.index(self.path.utf8.startIndex, offsetBy: $0, limitedBy: self.path.utf8.endIndex) }
+            return marks.compactMap { mark in
+                guard let start = at(mark.lowerBound), let end = at(mark.upperBound) else { return nil }
+                return start..<end
+            }
+        }
+    }
+
+    public struct Results: Sendable {
+        /// Best first.
+        public let hits: [Hit]
+        /// There were others, or may be: a search for very much ends before it has looked everywhere.
+        public let more: Bool
+    }
+
+    /// What the library calls. It outlives neither the finder nor this.
+    private final class Listener: @unchecked Sendable {
+        private let lock = NSLock()
+        private var call: (@MainActor () -> Void)?
+        var changed: (@MainActor () -> Void)? {
+            get { lock.withLock { call } }
+            set { lock.withLock { call = newValue } }
+        }
+    }
+
+    /// Tells a search that is going on to end. The C side reads it while it searches.
+    private final class Stop: @unchecked Sendable {
+        let flag = UnsafeMutablePointer<Int32>.allocate(capacity: 1)
+        init() { flag.initialize(to: 0) }
+        deinit { flag.deallocate() }
+        func stop() { finder_stop(flag) }
+    }
+
+    private let finder: OpaquePointer
+    private let listener: Listener
+    private let queue = DispatchQueue(label: "FileSearch", qos: .userInteractive, attributes: .concurrent)
+
+    /// Called on the main thread when there is something new, or `status` has another state: search again. Don't have it
+    /// keep this search alive: `[weak model]`.
+    public var changed: (@MainActor () -> Void)? {
+        get { listener.changed }
+        set { listener.changed = newValue }
+    }
+
+    /// - Parameters:
+    ///   - root: Search only what is in this folder. `nil` is the whole computer, without other disks and shares.
+    ///   - store: Where the list is saved. `nil` is in the app's caches, in a folder for this `root`. Two at the same time
+    ///     with the same `root` and other folders to skip each need their own.
+    ///   - skip: Folders to leave out.
+    ///   - allowed: Those the user already let the app into. Not needed with Full Disk Access.
+    ///   - hold: How long the list stays in memory after the last search.
+    public init(
+        root: URL? = nil, store: URL? = nil, skip: [URL] = [], allowed: HomeFolders = [], hold: TimeInterval = 60
+    ) throws {
+        let store = try store ?? FileManager.default
+            .url(for: .cachesDirectory, in: .userDomainMask, appropriateFor: nil, create: true)
+            .appendingPathComponent(Bundle.main.bundleIdentifier ?? "FileSearch")
+            .appendingPathComponent("FileSearch" + (root.map { "-" + Self.number(of: $0.path) } ?? ""))
+        let listener = Listener()
+        var copies: [UnsafeMutablePointer<CChar>?] = []
+        func copy(_ url: URL?) -> UnsafePointer<CChar>? {
+            let text = url.flatMap { strdup($0.path) }
+            copies.append(text)
+            return UnsafePointer(text)
+        }
+        defer { copies.forEach { free($0) } }
+        let skipped = skip.map(copy)
+        var options = finder_options()
+        options.store = copy(store)
+        options.root = copy(root)
+        options.allowed = allowed.rawValue
+        options.hold_seconds = UInt32(min(max(hold, 1), 86400))
+        options.context = Unmanaged.passUnretained(listener).toOpaque()
+        options.changed = { context in
+            let listener = Unmanaged<Listener>.fromOpaque(context!).takeUnretainedValue()
+            guard listener.changed != nil else { return }
+            Task { @MainActor in listener.changed?() }
+        }
+        let made = skipped.withUnsafeBufferPointer { all in
+            options.skip = all.baseAddress
+            options.skip_count = all.count
+            return finder_new(&options)
+        }
+        guard let made else { throw CocoaError(.featureUnsupported) }
+        (self.finder, self.listener) = (made, listener)
+    }
+
+    deinit {
+        // This may have to wait for the disk.
+        let last = Last(finder: finder, listener: listener)
+        listener.changed = nil
+        DispatchQueue.global().async { withExtendedLifetime(last.listener) { finder_free(last.finder) } }
+    }
+
+    /// What is left when nobody uses it any more, and only one thread has.
+    private struct Last: @unchecked Sendable {
+        let finder: OpaquePointer
+        let listener: Listener
+    }
+
+    /// The same each time the app runs, unlike `hashValue`.
+    private static func number(of text: String) -> String {
+        String(text.utf8.reduce(0xcbf2_9ce4_8422_2325 as UInt64) { ($0 ^ UInt64($1)) &* 0x100_0000_01b3 }, radix: 16)
+    }
+
+    /// The search field opens. Until `end` is called as often, the list is kept up to date.
+    public func begin() { finder_begin(finder) }
+    /// The search field closes. The list stays in memory for as long as `hold` says.
+    public func end() { finder_end(finder) }
+
+    /// The user let the app into these.
+    public func allow(_ folders: HomeFolders) { finder_allow(finder, folders.rawValue) }
+
+    /// The user opened this. What is used is put first.
+    public func opened(_ url: URL) { finder_opened(finder, url.path) }
+
+    /// The app itself just changed something in this folder. A search has it at once, instead of a few seconds later.
+    public func touched(_ folder: URL) { finder_touched(finder, folder.path) }
+
+    /// How far it is, and how much there is to search.
+    public var status: Status {
+        var now = finder_status()
+        finder_get_status(finder, &now)
+        return Status(
+            state: State(rawValue: now.state) ?? .failed, count: Int(now.count), unread: Int(now.unread),
+            leftOut: HomeFolders(rawValue: now.left_out))
+    }
+
+    /// The best ones for what was typed. Searches on another thread, so the app never stands still. When the task is
+    /// cancelled, the search ends at once, and this is `nil`.
+    ///
+    /// Words can be in any order, incomplete or have typos. `'word` is taken as it is, `^word` is at the start, `word$` at
+    /// the end, `!word` isn't in there, `a | b` is either, and `~/` is the home folder.
+    ///
+    /// - Parameters:
+    ///   - typed: What is in the search field, as it is. With nothing in it, nothing is found.
+    ///   - filter: What to leave out, whatever is typed.
+    ///   - most: No more than this many.
+    public func results(_ typed: String, filter: Filter = Filter(), most: Int = 200) async -> Results? {
+        let stop = Stop()
+        let found: Results = await withTaskCancellationHandler {
+            await withCheckedContinuation { done in
+                queue.async { done.resume(returning: self.search(typed, filter: filter, most: most, stop: stop)) }
+            }
+        } onCancel: {
+            stop.stop()
+        }
+        return Task.isCancelled ? nil : found
+    }
+
+    /// The same on this thread. It mostly takes well under a millisecond, but up to a few tenths of a second if someone
+    /// pastes a page of text. So not on the main thread.
+    public func search(_ typed: String, filter: Filter = Filter(), most: Int = 200) -> Results {
+        search(typed, filter: filter, most: most, stop: nil)
+    }
+
+    private func search(_ typed: String, filter: Filter, most: Int, stop: Stop?) -> Results {
+        defer { withExtendedLifetime(stop) {} }
+        var only = finder_filter()
+        only.stop = UnsafePointer(stop?.flag)
+        only.kind = filter.kind?.rawValue ?? 0
+        only.min_size = UInt64(max(filter.minimumSize, 0))
+        only.unchanged_since = Int64(filter.unchangedSince?.timeIntervalSince1970 ?? 0)
+        let results: OpaquePointer?
+        if let below = filter.below?.path {
+            results = below.withCString {
+                only.below = $0
+                return finder_search(finder, typed, &only, max(most, 0))
+            }
+        } else {
+            results = finder_search(finder, typed, &only, max(most, 0))
+        }
+        defer { finder_results_free(results) }
+        var count = 0
+        let first = finder_results_hits(results, &count)
+        let hits = UnsafeBufferPointer(start: first, count: count).map { hit in
+            Hit(
+                path: String(cString: hit.path), kind: Kind(rawValue: hit.kind) ?? .other, size: Int(clamping: hit.size),
+                modified: Date(timeIntervalSince1970: TimeInterval(hit.modified)), nameStart: hit.name_start,
+                marks: UnsafeBufferPointer(start: hit.marks, count: hit.mark_count).map { $0.start..<$0.end })
+        }
+        return Results(hits: hits, more: finder_results_more(results))
+    }
+}
