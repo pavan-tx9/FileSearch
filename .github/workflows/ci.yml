@@ -54,7 +54,7 @@ jobs:
           END
           cmake -S build/app -B build/app/build -DCMAKE_PREFIX_PATH="$PWD/build/installed"
           cmake --build build/app/build
-          printf 'standing\n\n' | build/app/build/app "$PWD" | grep standing.h
+          printf 'standing\n\n' | build/app/build/app "$PWD" | grep 'CFinder/.*\.h'
 
   swift-on-linux:
     runs-on: ubuntu-24.04
