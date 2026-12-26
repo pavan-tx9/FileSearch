@@ -233,6 +233,7 @@ typedef struct {
     const rules *rules;
     const list *list;
     disks disks;
+    int64_t since;
     listing *all;
     uint32_t n;
     _Atomic uint32_t next;
@@ -250,6 +251,7 @@ static void keep_entries(void *with, reader *r) {
 static void list_some(void *of, size_t part) {
     listing_work *w = of;
     reader r = new_reader(w->disks);
+    r.since = w->since;
     (void)part;
     for (uint32_t i; (i = atomic_fetch_add(&w->next, 1)) < w->n;) {
         listing *to = w->all + i;
@@ -278,6 +280,8 @@ typedef struct {
     const rules *rules;
     const view *v;
     disks disks;
+    /* What is in the list is from then. */
+    int64_t since;
     folders look;
     /* Those that were listed or will be. */
     map met;
@@ -338,10 +342,11 @@ static void compare(catching_up *c, listing *now, const map *by_hash, bool *met,
     facts was = {l->kinds[id], noted_size(l, id), modified(l, id)};
     bool other_time = was.modified != e->facts.modified && (e->facts.modified || was.kind == PLAIN_FILE);
     bool changed = (was.kind == PLAIN_FILE || was.kind == FOLDER) && (other_time || was.size != e->facts.size);
+    /* If it is only that someone may read it now, a Mac tells of the folder around it. */
+    if (was.kind == FOLDER && e->here && (changed || e->touched)) look_into(c, id);
     if (!changed) return;
     set_facts(l, id, e->facts);
     c->news = true;
-    if (was.kind == FOLDER && e->here) look_into(c, id);
 }
 
 static void put_in_list(catching_up *c, listing *now, const folders *later) {
@@ -383,7 +388,7 @@ static bool catch_up(catching_up *c) {
         folders some = c->look;
         memset(&c->look, 0, sizeof c->look);
         if ((c->asked += some.n) > MOST_CHANGED) return false;
-        listing_work w = {.rules = c->rules, .list = l, .disks = c->disks, .n = some.n};
+        listing_work w = {.rules = c->rules, .list = l, .disks = c->disks, .since = c->since, .n = some.n};
         w.all = ZEROS(&c->in, listing, some.n);
         for (uint32_t i = 0; i < some.n; i++) w.all[i].id = some.at[i];
         share(min_of(some.n, LOOKERS), LOOKERS, list_some, &w);

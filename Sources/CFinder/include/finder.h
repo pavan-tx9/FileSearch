@@ -108,7 +108,7 @@ typedef struct {
 } finder_range;
 
 typedef struct {
-    /* In full, with a zero at the end. */
+    /* In full, with a zero at the end, and without links on the way: a Mac has what is in /tmp in /private/tmp. */
     const char *path;
     size_t path_len;
     /* Where in the path the name starts. */

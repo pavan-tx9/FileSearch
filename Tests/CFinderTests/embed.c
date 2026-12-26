@@ -341,7 +341,7 @@ int main(int n, char **a) {
     CHECK(stop == 1 && found(f, "beach", &(finder_filter){.stop = &stop}, NULL) == 0);
     finder_free(f);
 
-    /* Deeper than any path goes. */
+    /* Deeper than any path goes, which is 1024 bytes on a Mac and 4096 on Linux. */
     char deep[201];
     memset(deep, 'd', 200), deep[200] = 0;
     int in = open(disk, O_RDONLY | O_DIRECTORY);
@@ -349,7 +349,7 @@ int main(int n, char **a) {
         CHECK(in >= 0 && !mkdirat(in, deep, 0755));
         int next = openat(in, deep, O_RDONLY | O_DIRECTORY);
         close(in), in = next;
-        if (i == 10 || i == 24) close(openat(in, "far down.txt", O_CREAT | O_WRONLY, 0644));
+        if (i == 2 || i == 24) close(openat(in, "far down.txt", O_CREAT | O_WRONLY, 0644));
     }
     close(in);
     f = finder_new(&o);

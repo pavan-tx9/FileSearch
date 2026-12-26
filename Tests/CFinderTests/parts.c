@@ -757,7 +757,7 @@ static void change_something(const char *root) {
         const char *folder = path_of(&a, l, all.at[below(all.n)]).at;
         struct stat is;
         /* A file may have taken its place just now. */
-        if (stat(folder, &is) || !S_ISDIR(is.st_mode) || strlen(folder) > 2000) continue;
+        if (stat(folder, &is) || !S_ISDIR(is.st_mode) || strlen(folder) > LONGEST_PATH / 2) continue;
         name[random_name(name)] = 0;
         /* A Mac only takes names that are text. */
         if (!strcmp(name, ".") || !strcmp(name, "..") || (MAC && strchr(name, '\xff'))) continue;
@@ -770,7 +770,7 @@ static void change_something(const char *root) {
         case 5: remove_all(path); break;
         case 6: if (strlen(folder) > root_n) remove_all(folder); break;
         /* It, and all in it, goes somewhere else. */
-        default: if (strlen(folder) > root_n && lstat(other, &is)) (void)!rename(folder, other);
+        default: if (strlen(folder) > root_n && strlen(other) < LONGEST_PATH / 4 && lstat(other, &is)) (void)!rename(folder, other);
         }
     }
     let_go_of_list(l), drop(&a), drop(&r.in);

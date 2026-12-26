@@ -75,6 +75,8 @@ for mark in hit.highlights {
 text += AttributedString(hit.path[at...])
 ```
 
+Paths are without links on the way, also if `root` was given with some. On a Mac, `/tmp`, `/var` and `/etc` are links, so what is in `/tmp` is found as `/private/tmp/…`. Before comparing paths with those from elsewhere, put both through `realpath`. `resolvingSymlinksInPath()` won't do, as it leaves `/private` out. What the app gives to `opened`, `touched` and the filter `below` may have links.
+
 A name on a disk doesn't have to be valid text. Such names have a � in `path`, so `url` doesn't lead there. In C, a path has the bytes as they are.
 
 ## Filters

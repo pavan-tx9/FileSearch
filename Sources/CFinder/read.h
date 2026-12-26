@@ -143,6 +143,8 @@ typedef struct {
     facts facts;
     /* It is a folder on the same disk. */
     bool here;
+    /* Something about it changed after the reader's `since`, such as who may read it. */
+    bool touched;
 } entry;
 
 /* The disks something is searched on: a Mac shows two as one. */
@@ -186,6 +188,8 @@ enum { ROOM_FOR_ENTRIES = 64 << 10 };
 typedef struct {
     int folder;
     disks disks;
+    /* 0 if nobody asks for `touched`. */
+    int64_t since;
     char *room;
     DIR *slowly;
     /* Those that were read last. */
@@ -197,17 +201,17 @@ static kind kind_of(mode_t mode) {
     return S_ISDIR(mode) ? FOLDER : S_ISREG(mode) ? PLAIN_FILE : S_ISLNK(mode) ? LINK : OTHER;
 }
 
-static void take_entry(reader *r, str name, facts f, bool here, uint64_t inode) {
+static void take_entry(reader *r, str name, facts f, bool here, uint64_t inode, int64_t touched) {
     if (!name.n || (*name.at == '.' && (name.n == 1 || (name.n == 2 && name.at[1] == '.')))) return;
     if (f.kind != PLAIN_FILE) f.size = f.kind == FOLDER ? folder_number(inode) : 0;
-    ADD(&r->in, &r->are, (entry){name, hash_of(name.at, name.n), f, here && f.kind == FOLDER});
+    ADD(&r->in, &r->are, (entry){name, hash_of(name.at, name.n), f, here && f.kind == FOLDER, r->since && touched >= r->since});
 }
 
 static void look_at(reader *r, const char *name) {
     struct stat is;
     if (fstatat(r->folder, name, &is, AT_SYMLINK_NOFOLLOW)) return;
     take_entry(r, str_of(name), (facts){kind_of(is.st_mode), (uint64_t)is.st_size, is.st_mtime}, is_on(&r->disks, is.st_dev),
-               is.st_ino);
+               is.st_ino, is.st_ctime);
 }
 
 /* The next few in a folder: 1, or 0 if there are no more, or -1 if the disk gave up. */
@@ -235,6 +239,7 @@ static int next_few(reader *r) {
                                           ATTR_CMN_OBJTYPE | ATTR_CMN_MODTIME | ATTR_CMN_FILEID,
                             .dirattr = ATTR_DIR_MOUNTSTATUS,
                             .fileattr = ATTR_FILE_DATALENGTH};
+    if (r->since) want.commonattr |= ATTR_CMN_CHGTIME;
     int n = getattrlistbulk(r->folder, &want, r->room, ROOM_FOR_ENTRIES, 0);
     const char *at = r->room, *end = r->room + ROOM_FOR_ENTRIES;
     /* They come in this order, and only those that `has` tells of. */
@@ -247,7 +252,7 @@ static int next_few(reader *r) {
         attrreference_t name = {0, 0};
         dev_t disk = r->disks.all[0];
         fsobj_type_t type = 0;
-        struct timespec changed = {0, 0};
+        struct timespec changed = {0, 0}, touched = {0, 0};
         uint64_t inode = 0;
         uint32_t mounted = 0;
         off_t length = 0;
@@ -259,6 +264,7 @@ static int next_few(reader *r) {
         NEXT(has.commonattr & ATTR_CMN_DEVID, dev_t, disk);
         NEXT(has.commonattr & ATTR_CMN_OBJTYPE, fsobj_type_t, type);
         NEXT(has.commonattr & ATTR_CMN_MODTIME, struct timespec, changed);
+        NEXT(has.commonattr & ATTR_CMN_CHGTIME, struct timespec, touched);
         NEXT(has.commonattr & ATTR_CMN_FILEID, uint64_t, inode);
         if (type == A_DIRECTORY) {
             NEXT(has.dirattr & ATTR_DIR_MOUNTSTATUS, uint32_t, mounted);
@@ -272,7 +278,7 @@ static int next_few(reader *r) {
                    changed.tv_sec};
         /* Where another disk is attached, macOS gives the number of the disk around it. */
         bool here = is_on(&r->disks, disk) && !(mounted & DIR_MNTSTATUS_MNTPOINT);
-        take_entry(r, (str){name_at + name.attr_dataoffset, name.attr_length - 1}, f, here, inode);
+        take_entry(r, (str){name_at + name.attr_dataoffset, name.attr_length - 1}, f, here, inode, touched.tv_sec);
     }
 #undef NEXT
     return n > 0 ? 1 : n;

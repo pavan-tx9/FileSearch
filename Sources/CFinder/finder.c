@@ -346,7 +346,7 @@ typedef enum { NOTHING_NEW, NEWS, CANT_TELL } told;
 static told follow(work *w, const rules *rules) {
     finder *f = w->f;
     double started = clock_now();
-    catching_up c = {.rules = rules, .v = f->view, .disks = disks_of(f->root.at)};
+    catching_up c = {.rules = rules, .v = f->view, .disks = disks_of(f->root.at), .since = (int64_t)w->seen - SLACK};
     c.met.in = &c.in;
     folders look = {0};
     uint32_t id, shown[MOST_SHOWN], shown_n = 0;

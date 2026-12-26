@@ -12,7 +12,10 @@ final class FileSearchTests: XCTestCase {
     override func setUpWithError() throws {
         base = files.temporaryDirectory.appendingPathComponent("FileSearchTests-\(UUID().uuidString)")
         try files.createDirectory(at: root.appendingPathComponent("Invoices"), withIntermediateDirectories: true)
-        base = base.resolvingSymlinksInPath()
+        // As the library has it. `resolvingSymlinksInPath` would leave out "/private" on a Mac.
+        let real = try XCTUnwrap(realpath(base.path, nil))
+        defer { free(real) }
+        base = URL(fileURLWithPath: String(cString: real))
         for n in 0..<300 { try Data([1]).write(to: root.appendingPathComponent("Invoices/invoice \(n).pdf")) }
         try Data("café".utf8).write(to: root.appendingPathComponent("Übersicht für Café.txt"))
     }

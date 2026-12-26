@@ -79,9 +79,10 @@ static bool unpack(const uint8_t *from, size_t n, uint8_t *to, size_t many) {
         if (!get_length(&from, end, &len)) return false;
         len += SHORTEST_MATCH;
         if (!back || back > (size_t)(to - start) || len > (size_t)(full - to)) return false;
-        if (back >= len) memcpy(to, to - back, len);
-        else if (back == 1) memset(to, to[-1], len);
-        else for (size_t i = 0; i < len; i++) to[i] = to[i - back];
+        const uint8_t *was = to - back;
+        if (back >= len) memcpy(to, was, len);
+        else if (back == 1) memset(to, *was, len);
+        else for (size_t i = 0; i < len; i++) to[i] = was[i];
         to += len;
     }
     return to == full;

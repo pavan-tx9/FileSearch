@@ -25,7 +25,7 @@ typedef struct {
 } spot;
 
 /* A path that is any longer can't be opened, so nothing down there is in a list. */
-enum { LONGEST_PATH = 4096 };
+enum { LONGEST_PATH = MAC ? 1024 : 4096 };
 enum { MOST_THINGS = 1 << 28, MOST_BIG = 1 << 25, STEP = 1 << 20 };
 /* Numbers from this one on are places in `big`. */
 #define BIG 0xF0000000u

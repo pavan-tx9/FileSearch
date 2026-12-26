@@ -61,7 +61,7 @@ Keep the access for as long as the search is there. The list is saved in the con
 |---|---|
 | On a Mac | `/System/Library` and other parts of the system itself, `/private/var`, `/Volumes`, the Trash |
 | On Linux | `/proc`, `/sys`, `/dev`, `/run`, the Trash |
-| Everywhere | Other disks and servers, and what is behind links. The links themselves are found. |
+| Everywhere | Other disks and servers, and what is behind links. The links themselves are found. Nor is anything whose path is longer than the system can open: 1,023 bytes on a Mac, and 4,095 on Linux. |
 
 If one of these is the `root`, or the `root` is in one, it is searched.
 

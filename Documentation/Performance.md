@@ -15,6 +15,8 @@ Measured in December 2026 with version 1.0.0 on Linux, with an Intel Core i5-144
 | Processor time while nobody searches | none that could be measured |
 | On the disk | 3.7 MB |
 
+On a Mac with Apple silicon, a build machine of GitHub with 2.4 million files and folders, three searches took 0.2 to 0.8 ms.
+
 Memory and start grow with the number of files, and searches hardly do. The strangest input, such as eight single letters or a page of pasted text, takes up to a tenth of a second here, and longer with millions of files.
 
 A debug build of an app compiles the library without optimization. It is about half as fast then, which nobody notices.
