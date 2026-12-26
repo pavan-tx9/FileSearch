@@ -756,7 +756,8 @@ static void change_something(const char *root) {
     for (size_t k = 1 + below(12); k--;) {
         const char *folder = path_of(&a, l, all.at[below(all.n)]).at;
         struct stat is;
-        if (stat(folder, &is) || strlen(folder) > 2000) continue;
+        /* A file may have taken its place just now. */
+        if (stat(folder, &is) || !S_ISDIR(is.st_mode) || strlen(folder) > 2000) continue;
         name[random_name(name)] = 0;
         /* A Mac only takes names that are text. */
         if (!strcmp(name, ".") || !strcmp(name, "..") || (MAC && strchr(name, '\xff'))) continue;

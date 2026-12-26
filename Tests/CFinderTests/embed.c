@@ -57,10 +57,11 @@ static size_t found(finder *f, const char *typed, const finder_filter *filter, c
     return n;
 }
 /* Waits until there are that many, and says how long it took. */
-static double until(finder *f, const char *typed, size_t many, double most) {
+#define until(f, typed, many, most) until_at(__LINE__, f, typed, many, most)
+static double until_at(int line, finder *f, const char *typed, size_t many, double most) {
     double start = now();
     while (found(f, typed, NULL, NULL) != many) {
-        if (now() - start > most) printf("\"%s\": %zu, not %zu\n", typed, found(f, typed, NULL, NULL), many), exit(1);
+        if (now() - start > most) printf("line %d: \"%s\": %zu, not %zu\n", line, typed, found(f, typed, NULL, NULL), many), exit(1);
         nap(.005);
     }
     return now() - start;
@@ -70,9 +71,10 @@ static int state(finder *f) {
     finder_get_status(f, &s);
     return s.state;
 }
-static void until_state(finder *f, int32_t want, double most) {
+#define until_state(f, want, most) until_state_at(__LINE__, f, want, most)
+static void until_state_at(int line, finder *f, int32_t want, double most) {
     for (double start = now(); state(f) != want; nap(.005))
-        if (now() - start > most) printf("state %d, not %d\n", state(f), want), exit(1);
+        if (now() - start > most) printf("line %d: state %d, not %d\n", line, state(f), want), exit(1);
 }
 static void *searcher(void *f) {
     const char *typed[] = {"report", "a", "repotr", "'txt", "deep n7", "nothing like it", "", "|", "!a", "\xff\xfe"};
