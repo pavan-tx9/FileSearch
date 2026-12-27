@@ -111,11 +111,11 @@ static char *plain_groups(const char *folder) {
         while (end < files_n && files[end].size == files[i].size) end++;
         for (size_t k = i; k < end; k++) len += files[k].like == i ? strlen(files[k].path) + 1 : 0, many += files[k].like == i;
         if (many < 2) continue;
-        char *line = lines[n++] = malloc(len);
-        line += sprintf(line, "%llu", (unsigned long long)files[i].size);
+        char *line = lines[n++] = malloc(len), *last = line + len;
+        line += snprintf(line, (size_t)(last - line), "%llu", (unsigned long long)files[i].size);
         for (size_t k = i; k < end; k++)
-            if (files[k].like == i) line += sprintf(line, " %s", files[k].path);
-        strcpy(line, "\n");
+            if (files[k].like == i) line += snprintf(line, (size_t)(last - line), " %s", files[k].path);
+        snprintf(line, (size_t)(last - line), "\n");
     }
     for (size_t i = 0; i < files_n; i++) free(files[i].path);
     char *all = joined(lines, n);
@@ -144,10 +144,10 @@ static char *groups_of(const finder_duplicates *d) {
         CHECK(all[i].count > 1);
         CHECK(!i || all[i].size * (all[i].count - 1) <= all[i - 1].size * (all[i - 1].count - 1));
         for (size_t k = 0; k < all[i].count; k++) len += strlen(all[i].paths[k]) + 1;
-        char *line = lines[i] = malloc(len);
-        line += sprintf(line, "%llu", (unsigned long long)all[i].size);
-        for (size_t k = 0; k < all[i].count; k++) line += sprintf(line, " %s", all[i].paths[k]);
-        strcpy(line, "\n");
+        char *line = lines[i] = malloc(len), *last = line + len;
+        line += snprintf(line, (size_t)(last - line), "%llu", (unsigned long long)all[i].size);
+        for (size_t k = 0; k < all[i].count; k++) line += snprintf(line, (size_t)(last - line), " %s", all[i].paths[k]);
+        snprintf(line, (size_t)(last - line), "\n");
     }
     char *text = joined(lines, n);
     free(lines);
