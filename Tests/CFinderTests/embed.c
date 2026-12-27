@@ -1,5 +1,6 @@
 /* Uses the library as an app would. Works in a folder of its own, given as the first argument. */
 #include "finder.h"
+#include "patience.h"
 #include <errno.h>
 #include <fcntl.h>
 #include <pthread.h>
@@ -12,19 +13,6 @@
 #include <unistd.h>
 
 #define CHECK(what) ((what) ? (void)0 : (printf("line %d: not so: %s\n", __LINE__, #what), exit(1)))
-
-/* The checker of threads now and then stops all of them for seconds on a Mac, to look up the name of a function. */
-#if defined __SANITIZE_THREAD__
-enum { PATIENCE = 8 };
-#elif defined __has_feature
-#if __has_feature(thread_sanitizer)
-enum { PATIENCE = 8 };
-#else
-enum { PATIENCE = 1 };
-#endif
-#else
-enum { PATIENCE = 1 };
-#endif
 
 static char *top;
 static atomic_int told;
