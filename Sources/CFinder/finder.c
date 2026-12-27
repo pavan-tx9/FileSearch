@@ -703,7 +703,8 @@ finder_results *finder_search(finder *f, const char *typed, const finder_filter 
     if (is_in(root, below)) below = root;
     only o = {.kind = -1};
     if (filter) {
-        o.min_size = filter->min_size, o.before = filter->unchanged_since;
+        o.min_size = filter->min_size, o.smaller_than = filter->smaller_than;
+        o.since = filter->changed_since, o.before = filter->unchanged_since;
         if (filter->kind > 0 && filter->kind <= OTHER + 1) o.kind = filter->kind - 1;
     }
     effort e = {MOST_EFFORT, filter ? filter->stop : NULL, false};

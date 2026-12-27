@@ -5,7 +5,7 @@
 
 #define CHECK(what) ((what) ? (void)0 : (printf("line %d: not so: %s\n", __LINE__, #what), fflush(stdout), exit(1)))
 enum { NOON = 1800000000, DAY = 86400 };
-static const only ANY = {NONE, -1, 0, 0};
+static const only ANY = {.below = NONE, .kind = -1};
 static uint64_t rng;
 static size_t below(size_t n) {
     rng = rng * 0x5851F42D4C957F2D + 0x14057B7EF767814F;
@@ -501,6 +501,8 @@ static void test_random(uint64_t first, uint64_t rounds) {
             if (what == 0) o.below = (uint32_t)below(how_many(l));
             if (what == 1) o.kind = FOLDER;
             if (what == 2) o.min_size = 2000, o.before = 300;
+            if (what == 3) o.smaller_than = 2000;
+            if (what == 4) o.since = 300;
             question q;
             read_question(&a, typed, &q);
             finds want = find_only(&a, slow, &q, o, most), got = find_only(&a, quick, &q, o, most);
@@ -569,7 +571,7 @@ static void test_limits(void) {
         question q;
         ranges marks = {0};
         read_question(&a, deep[i / 2], &q);
-        finds all = find(&a, both[i % 2], &q, (only){at, -1, 0, 0}, 9);
+        finds all = find(&a, both[i % 2], &q, (only){.below = at, .kind = -1}, 9);
         CHECK(all.n == (i / 2 < 5));
         if (all.n) add_marks(&a, &marks, both[i % 2], all.at[0].id, &q, &(effort){INT64_MAX, NULL, false});
         drop(&a);
@@ -635,7 +637,7 @@ static void test_limits(void) {
         arena a = {0};
         question q;
         effort e = {MOST_EFFORT / 5, NULL, false};
-        only big = {NONE, -1, 100, 0};
+        only big = {.below = NONE, .kind = -1, .min_size = 100};
         read_question(&a, each[i], &q);
         finds all = search(&a, w.view, &q, big, 50, &e);
         CHECK(all.n == 1 && size_of(l, all.at[0].id) == 500 && !e.cut_short);

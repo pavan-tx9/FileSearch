@@ -25,6 +25,9 @@ task = Task {
     for hit in found.hits { print(hit.name, hit.path, hit.highlights) }
 }
 
+// only files up to 5 MB, changed in the last week
+await search.results("invoice", filter: .init(maximumSize: 5_000_000, changedSince: .now - 7 * 86_400))
+
 search.end()                               // the search field is gone
 
 search.opened(url)                         // the user opened this: it comes first from now on

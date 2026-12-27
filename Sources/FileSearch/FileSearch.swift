@@ -54,9 +54,16 @@ public final class FileSearch: @unchecked Sendable {
         public var below: URL?
         public var kind: Kind?
         public var minimumSize: Int = 0
+        /// In bytes. With it, only files are found, no folders.
+        public var maximumSize: Int?
+        public var changedSince: Date?
         public var unchangedSince: Date?
-        public init(below: URL? = nil, kind: Kind? = nil, minimumSize: Int = 0, unchangedSince: Date? = nil) {
-            (self.below, self.kind, self.minimumSize, self.unchangedSince) = (below, kind, minimumSize, unchangedSince)
+        public init(
+            below: URL? = nil, kind: Kind? = nil, minimumSize: Int = 0, maximumSize: Int? = nil, changedSince: Date? = nil,
+            unchangedSince: Date? = nil
+        ) {
+            (self.below, self.kind, self.minimumSize, self.maximumSize) = (below, kind, minimumSize, maximumSize)
+            (self.changedSince, self.unchangedSince) = (changedSince, unchangedSince)
         }
     }
 
@@ -238,6 +245,8 @@ public final class FileSearch: @unchecked Sendable {
         only.stop = UnsafePointer(stop?.flag)
         only.kind = filter.kind?.rawValue ?? 0
         only.min_size = UInt64(max(filter.minimumSize, 0))
+        only.smaller_than = filter.maximumSize.map { UInt64(max($0, 0)) + 1 } ?? 0
+        only.changed_since = Int64(filter.changedSince?.timeIntervalSince1970 ?? 0)
         only.unchanged_since = Int64(filter.unchangedSince?.timeIntervalSince1970 ?? 0)
         let results: OpaquePointer?
         if let below = filter.below?.path {

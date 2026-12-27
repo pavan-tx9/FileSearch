@@ -96,6 +96,10 @@ typedef struct {
     /* Once finder_stop was called with this, the search ends, and what it returns is of no use. It starts as 0, and has to
      * be there until the search is done. NULL: it can't be stopped. */
     const int32_t *stop;
+    /* Smaller than this many bytes, and then only files. 0: of any size. */
+    uint64_t smaller_than;
+    /* Changed since then, in seconds since 1970. With `unchanged_since` too, it is what changed between the two. */
+    int64_t changed_since;
 } finder_filter;
 
 /* Nobody needs that search any more. From any thread. */

@@ -72,6 +72,13 @@ final class FileSearchTests: XCTestCase {
         XCTAssertEqual(search.search("invoice", filter: .init(kind: .folder)).hits.map(\.name), ["Invoices"])
         XCTAssertEqual(search.search("cafe", filter: .init(below: root.appendingPathComponent("Invoices"))).hits.count, 0)
         XCTAssertEqual(search.search("txt | pdf", filter: .init(minimumSize: 2)).hits.count, 1)
+        XCTAssertEqual(search.search("txt | pdf", filter: .init(maximumSize: 1)).hits.count, 200)
+        XCTAssertEqual(search.search("cafe", filter: .init(maximumSize: 4)).hits.count, 0)
+        XCTAssertEqual(search.search("cafe", filter: .init(maximumSize: 5)).hits.count, 1)
+        XCTAssertEqual(search.search("cafe", filter: .init(maximumSize: .max)).hits.count, 1)
+        XCTAssertEqual(search.search("cafe", filter: .init(maximumSize: 0)).hits.count, 0)
+        XCTAssertEqual(search.search("cafe", filter: .init(changedSince: Date() - 600)).hits.count, 1)
+        XCTAssertEqual(search.search("cafe", filter: .init(changedSince: Date() + 600)).hits.count, 0)
         XCTAssertEqual(search.search("pdf", filter: .init(unchangedSince: Date(timeIntervalSince1970: 1000))).hits.count, 0)
     }
 

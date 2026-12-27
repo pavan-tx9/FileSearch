@@ -37,8 +37,10 @@ typedef struct {
     /* A kind, or -1. */
     int kind;
     uint64_t min_size;
-    /* Changed before this moment, and it is known when it was. 0 if that doesn't matter. */
-    int64_t before;
+    /* Only files are smaller than something: how much is in a folder isn't known. 0 if that doesn't matter. */
+    uint64_t smaller_than;
+    /* Changed at this moment or later, and before that one, and it is known when it was. 0 if that doesn't matter. */
+    int64_t since, before;
 } only;
 
 typedef struct {
@@ -185,6 +187,8 @@ static bool is_below(const view *v, uint32_t id, uint32_t folder) {
 static bool allows(const only *o, const view *v, uint32_t id) {
     const list *l = v->list;
     return !is_gone(l, id) && (o->kind < 0 || o->kind == l->kinds[id]) && (!o->min_size || size_of(l, id) >= o->min_size) &&
+           (!o->smaller_than || (l->kinds[id] == PLAIN_FILE && size_of(l, id) < o->smaller_than)) &&
+           (!o->since || (modified(l, id) && modified(l, id) >= o->since)) &&
            (!o->before || (modified(l, id) && modified(l, id) < o->before)) &&
            (o->below == NONE || is_below(v, id, o->below));
 }

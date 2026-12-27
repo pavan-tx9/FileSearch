@@ -96,6 +96,7 @@ int main(int n, char **a) {
         put(name, i);
     }
     CHECK(!symlink("report 2024.txt", at("world/link to report")));
+    CHECK(!utimensat(AT_FDCWD, at("world/deep/n7/thing 7.dat"), (struct timespec[]){{5000, 0}, {5000, 0}}, 0));
 
     /* Nothing at all. */
     finder_free(NULL), finder_begin(NULL), finder_end(NULL), finder_allow(NULL, 1), finder_opened(NULL, "/a");
@@ -150,6 +151,20 @@ int main(int n, char **a) {
     CHECK(found(f, "report", &w, NULL) == 0);
     w = (finder_filter){.unchanged_since = 1000};
     CHECK(found(f, "report", &w, NULL) == 0);
+    w = (finder_filter){.unchanged_since = 5001};
+    CHECK(found(f, "thing", &w, first) == 1 && !strcmp(first, at("world/deep/n7/thing 7.dat")));
+    w.changed_since = 5000;
+    CHECK(found(f, "thing", &w, NULL) == 1);
+    w.changed_since = 5001, w.unchanged_since = 6000;
+    CHECK(found(f, "thing", &w, NULL) == 0);
+    w = (finder_filter){.min_size = 6, .smaller_than = 9};
+    CHECK(found(f, "thing", &w, NULL) == 3);
+    w.changed_since = 5001;
+    CHECK(found(f, "thing", &w, NULL) == 2);
+    /* No folders and no links, though they have no size. */
+    w = (finder_filter){.smaller_than = 1};
+    CHECK(found(f, "n19", &w, NULL) == 0 && found(f, "link to report", &w, NULL) == 0);
+    CHECK(found(f, "thing 0", &w, first) == 1 && !strcmp(first, at("world/deep/n0/thing 0.dat")));
     w = (finder_filter){.kind = FINDER_FOLDER};
     CHECK(found(f, "n19", &w, first) == 1 && !strcmp(first, at("world/deep/n19")));
 

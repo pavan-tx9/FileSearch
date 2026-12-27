@@ -47,7 +47,7 @@ int main(int n, char **arguments) {
         question q;
         finds found = {0};
         effort e = {MOST_EFFORT, NULL, false};
-        if (read_question(&a, line, &q)) found = search(&a, v, &q, (only){NONE, -1, 0, 0}, 200, &e);
+        if (read_question(&a, line, &q)) found = search(&a, v, &q, (only){.below = NONE, .kind = -1}, 200, &e);
         show_in_order(&a, l, &found);
         took += now() - from;
         uint32_t place = 0;
