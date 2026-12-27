@@ -166,8 +166,11 @@ typedef struct {
  *
  * Linux doesn't tell when a file is written to in place, only when one is added, renamed or removed. It is noticed for the
  * thousand files that changed last, which has most of those that someone works on. For any other one, call finder_touched
- * with the folder it is in, or else it is noticed when everything is read again, six hours later at most. A Mac tells of
- * all of them. */
+ * with the folder it is in, or else it is noticed when everything is read again, after six hours. The same goes for
+ * another disk that is attached inside of a folder. A Mac tells of a file once it is closed.
+ *
+ * With millions of files it takes longer to look for changes, and so that this never takes more than a twentieth of the
+ * time, they are looked for less often. */
 bool finder_total_of(finder *f, const char *folder, finder_total *total);
 
 enum { FINDER_BIGGEST = 1, FINDER_NEWEST = 2 };

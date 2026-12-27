@@ -41,7 +41,7 @@ static const size_t ROOM[FIELDS] = {
     [SPOTS] = sizeof(spot) * MOST_THINGS, [KINDS] = MOST_THINGS,        [SIZES] = 4ull * MOST_THINGS,
     [TIMES] = 4ull * MOST_THINGS,         [BIGS] = 8ull * MOST_BIG,     [GONE] = MOST_THINGS / 8,
     [FIRST] = 4ull * MOST_THINGS,         [TEXT] = (size_t)UINT32_MAX + 1, [UNREAD] = MOST_THINGS / 8 + STEP,
-    [LINKED] = sizeof(linked) * MOST_BIG};
+    [LINKED] = sizeof(linked) * MOST_THINGS};
 
 typedef struct {
     atomic_int users;
@@ -214,11 +214,10 @@ static uint32_t add(list *l, uint32_t folder, str name, facts f) {
     return add_hashed(l, folder, name, hash_of(name.at, name.n), f);
 }
 
-/* It has other names, too. */
+/* It has other names, too. Once for each file. */
 static void add_linked(list *l, uint32_t id, uint64_t inode) {
     uint32_t n = l->linked_n;
-    if (n == MOST_BIG) return;
-    linked *to = (linked *)get_ready(l, LINKED, (n + 1) * sizeof(linked)) + n;
+    linked *to = (linked *)get_ready(l, LINKED, (n + 1ull) * sizeof(linked)) + n;
     to->id = id, atomic_store_explicit(&to->inode, inode, memory_order_relaxed);
     atomic_store_explicit(&l->linked_n, n + 1, memory_order_release);
 }

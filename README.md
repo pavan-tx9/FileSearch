@@ -36,6 +36,39 @@ search.touched(folder)                     // the app changed something in here:
 
 [Examples/SwiftUI](Examples/SwiftUI) is a small app that uses it.
 
+## Folder sizes
+
+```swift
+let total = await search.total(of: folder)          // size, files, and whether that is all: isComplete
+let shown = await search.contents(of: folder)       // all that is right in it, each folder with its total
+```
+
+The total of a folder is there at once, and it follows what changes on the disk: ask again when `changed` is called. It is the length of the files, as it is shown next to each of them, not the room they take up on the disk. A file with several names (hard links) counts once. If something in there may not be read, `isComplete` is false.
+
+It is right within three seconds, or at once after `touched`. Linux doesn't tell when a file is written to in place. That is noticed for the thousand files that changed last, and for any other one after `touched` with its folder. With millions of files, changes take longer to be noticed.
+
+## The biggest and the newest
+
+```swift
+await search.list(.biggest, filter: .init(kind: .file))                      // the 100 biggest files
+await search.list(.biggest, filter: .init(below: home, kind: .folder))       // the biggest folders in one
+await search.list(.newest, filter: .init(kind: .file), most: 20)             // what changed last
+```
+
+## Duplicates
+
+```swift
+let task = Task {
+    let found = await search.duplicates(filter: .init(minimumSize: 1_000_000)) { part in
+        print("\(Int(part * 100)) %")
+    }
+    for group in found?.groups ?? [] { print(group.size, group.paths) }
+}
+task.cancel()                                       // ends it at once
+```
+
+This reads the files, but only when it is called. All that is in them is compared, not just a hash. Nothing is ever deleted. Hard links to one file are no duplicates, a file that changes meanwhile is left out, and what is only in the cloud isn't fetched.
+
 ## C
 
 Compile `Sources/CFinder/finder.c`. The other files next to it are parts of it.
@@ -109,7 +142,7 @@ swift run -c release try-search
 
 ## What it doesn't do
 
-It doesn't look inside files, and it doesn't search servers or other disks, unless a disk is given as `root`.
+It doesn't search for what is in files, and it doesn't search servers or other disks, unless a disk is given as `root`.
 
 ## Licence
 

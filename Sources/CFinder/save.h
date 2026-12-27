@@ -332,7 +332,7 @@ static list *load(const char *path, uint64_t options, str root, about *about) {
     blocks_work w = {.file = file};
     if (fstat(file, &is) || !S_ISREG(is.st_mode) || pread(file, &h, sizeof h, 0) != sizeof h || memcmp(h.what, WHAT, sizeof WHAT) ||
         h.hash != hash_of(&h, offsetof(header, hash)) || h.about.options != options || h.n > MOST_THINGS ||
-        !h.n || h.names > h.n || h.names >= MOST_THINGS || h.bigs > MOST_BIG || h.linked > MOST_BIG || h.text > min_of(h.names * (uint64_t)LONGEST_NAME_SAVED, ROOM[TEXT] - 1))
+        !h.n || h.names > h.n || h.names >= MOST_THINGS || h.bigs > MOST_BIG || h.linked > h.n || h.text > min_of(h.names * (uint64_t)LONGEST_NAME_SAVED, ROOM[TEXT] - 1))
         goto done;
     l = new_list();
     w.c = columns_of(l, h.n, h.bigs, h.text, h.linked);

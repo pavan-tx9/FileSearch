@@ -127,6 +127,7 @@ static void hash_part(void *of, size_t i) {
 
 static int by_size(const void *a, const void *b) {
     const alike *x = a, *y = b;
+    if (x->out != y->out) return x->out - y->out;
     if (x->size != y->size) return x->size < y->size ? 1 : -1;
     if (x->hash != y->hash) return x->hash < y->hash ? 1 : -1;
     return x->inode != y->inode ? (x->inode < y->inode ? 1 : -1) : (x->id > y->id) - (x->id < y->id);
@@ -195,12 +196,17 @@ static int by_room(const void *a, const void *b) {
     return of_x != of_y ? (of_x < of_y ? 1 : -1) : strcmp(*x->paths, *y->paths);
 }
 
-/* Keeps the files that are as large as others and, once that is known, start the same. */
+static size_t end_of_alike(const alike *all, size_t n, size_t from) {
+    size_t to = from + 1;
+    while (to < n && all[to].size == all[from].size && all[to].hash == all[from].hash && all[to].out == all[from].out) to++;
+    return to;
+}
+
+/* Of those that are in order, keeps the files that are as large as others. */
 static size_t keep_alike(alike *all, size_t n) {
     size_t kept = 0;
-    qsort(all, n, sizeof *all, by_size);
     for (size_t from = 0, to; from < n; from = to) {
-        for (to = from + 1; to < n && all[to].size == all[from].size && all[to].hash == all[from].hash;) to++;
+        to = end_of_alike(all, n, from);
         if (to - from > 1) memmove(all + kept, all + from, (to - from) * sizeof *all), kept += to - from;
     }
     return kept;
@@ -227,19 +233,18 @@ static finder_duplicates *find_same(const view *v, only o, const int32_t *stop, 
     share((v->n + MANY_AT_ONCE - 1) / MANY_AT_ONCE, readers(), look_up_part, &w);
     for (size_t i = 0; i < v->n && !is_over(&w); i++)
         if (!w.all[i].out) w.all[n++] = w.all[i];
+    if (n) qsort(w.all, n, sizeof *w.all, by_size);
     n = one_name_each(v, w.all, keep_alike(w.all, n)), n = keep_alike(w.all, n);
     for (size_t i = 0; i < n; i++) w.to_do += SMALL_PART + w.all[i].size;
     get_on(&w, 0);
     share(n, readers(), hash_part, &w);
     if (!is_over(&w)) {
-        size_t kept = 0;
         uint64_t left = 0;
-        for (size_t i = 0; i < n; i++)
-            if (!w.all[i].out) w.all[kept++] = w.all[i];
-        n = keep_alike(w.all, kept);
+        if (n) qsort(w.all, n, sizeof *w.all, by_size);
         w.bunches = must(malloc((n / 2 + 1) * sizeof *w.bunches));
         for (size_t from = 0, to; from < n; from = to) {
-            for (to = from + 1; to < n && w.all[to].size == w.all[from].size && w.all[to].hash == w.all[from].hash;) to++;
+            to = end_of_alike(w.all, n, from);
+            if (to - from < 2 || w.all[from].out) continue;
             w.bunches[bunches++] = (bunch){from, to - from, 0};
             left += (to - from) * w.all[from].size;
         }

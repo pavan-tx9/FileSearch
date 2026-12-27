@@ -371,8 +371,8 @@ static told follow(work *w, const rules *rules) {
         if (find_below(&c.in, c.v, touched.at[i], &id)) ADD(&c.in, &look, id);
     drop(&touched_in);
     look_at_these(&c, shown, shown_n);
-    if (!MAC && c.v->totals) {
-        /* Nothing tells when these are written to. */
+    if (c.v->totals) {
+        /* Nothing tells when these are written to, or only once that is over. */
         finds last = list_of_first(&c.in, c.v, NULL, FINDER_NEWEST, (only){.below = NONE, .kind = PLAIN_FILE}, MOST_WRITTEN, &(effort){0});
         for (uint32_t i = 0; i < last.n; i++) look_at_these(&c, &last.at[i].id, 1);
     }
