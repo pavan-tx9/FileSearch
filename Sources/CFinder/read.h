@@ -145,6 +145,8 @@ typedef struct {
     bool here;
     /* Something about it changed after the reader's `since`, such as who may read it. */
     bool touched;
+    /* Which file it is, if it has other names, too. Otherwise 0. */
+    uint64_t linked;
 } entry;
 
 /* The disks something is searched on: a Mac shows two as one. */
@@ -192,6 +194,8 @@ typedef struct {
     int64_t since;
     char *room;
     DIR *slowly;
+    /* Something in there isn't told of. */
+    bool missed;
     /* Those that were read last. */
     MANY(entry) are;
     arena in;
@@ -201,17 +205,22 @@ static kind kind_of(mode_t mode) {
     return S_ISDIR(mode) ? FOLDER : S_ISREG(mode) ? PLAIN_FILE : S_ISLNK(mode) ? LINK : OTHER;
 }
 
-static void take_entry(reader *r, str name, facts f, bool here, uint64_t inode, int64_t touched) {
+static void take_entry(reader *r, str name, facts f, bool here, uint64_t inode, uint64_t names, int64_t touched) {
     if (!name.n || (*name.at == '.' && (name.n == 1 || (name.n == 2 && name.at[1] == '.')))) return;
     if (f.kind != PLAIN_FILE) f.size = f.kind == FOLDER ? folder_number(inode) : 0;
-    ADD(&r->in, &r->are, (entry){name, hash_of(name.at, name.n), f, here && f.kind == FOLDER, r->since && touched >= r->since});
+    ADD(&r->in, &r->are, (entry){name, hash_of(name.at, name.n), f, here && f.kind == FOLDER, r->since && touched >= r->since,
+                                 f.kind == PLAIN_FILE && names > 1 ? inode : 0});
 }
 
 static void look_at(reader *r, const char *name) {
     struct stat is;
-    if (fstatat(r->folder, name, &is, AT_SYMLINK_NOFOLLOW)) return;
+    if (fstatat(r->folder, name, &is, AT_SYMLINK_NOFOLLOW)) {
+        /* It may be gone since. */
+        r->missed = r->missed || errno != ENOENT;
+        return;
+    }
     take_entry(r, str_of(name), (facts){kind_of(is.st_mode), (uint64_t)is.st_size, is.st_mtime}, is_on(&r->disks, is.st_dev),
-               is.st_ino, is.st_ctime);
+               is.st_ino, is.st_nlink, is.st_ctime);
 }
 
 /* The next few in a folder: 1, or 0 if there are no more, or -1 if the disk gave up. */
@@ -238,7 +247,7 @@ static int next_few(reader *r) {
                             .commonattr = ATTR_CMN_RETURNED_ATTRS | ATTR_CMN_ERROR | ATTR_CMN_NAME | ATTR_CMN_DEVID |
                                           ATTR_CMN_OBJTYPE | ATTR_CMN_MODTIME | ATTR_CMN_FILEID,
                             .dirattr = ATTR_DIR_MOUNTSTATUS,
-                            .fileattr = ATTR_FILE_DATALENGTH};
+                            .fileattr = ATTR_FILE_LINKCOUNT | ATTR_FILE_DATALENGTH};
     if (r->since) want.commonattr |= ATTR_CMN_CHGTIME;
     int n = getattrlistbulk(r->folder, &want, r->room, ROOM_FOR_ENTRIES, 0);
     const char *at = r->room, *end = r->room + ROOM_FOR_ENTRIES;
@@ -254,7 +263,7 @@ static int next_few(reader *r) {
         fsobj_type_t type = 0;
         struct timespec changed = {0, 0}, touched = {0, 0};
         uint64_t inode = 0;
-        uint32_t mounted = 0;
+        uint32_t mounted = 0, names = 1;
         off_t length = 0;
         memcpy(&size, at, 4), at += 4;
         memcpy(&has, at, sizeof has), at += sizeof has;
@@ -269,16 +278,20 @@ static int next_few(reader *r) {
         if (type == A_DIRECTORY) {
             NEXT(has.dirattr & ATTR_DIR_MOUNTSTATUS, uint32_t, mounted);
         } else {
+            NEXT(has.fileattr & ATTR_FILE_LINKCOUNT, uint32_t, names);
             NEXT(has.fileattr & ATTR_FILE_DATALENGTH, off_t, length);
         }
         if (size < 24 || size > (size_t)(end - start)) return -1;
         at = start + size;
-        if (error || !name.attr_length || name_at + name.attr_dataoffset + name.attr_length > at) continue;
+        if (error || !name.attr_length || name_at + name.attr_dataoffset + name.attr_length > at) {
+            r->missed = true;
+            continue;
+        }
         facts f = {type == A_DIRECTORY ? FOLDER : type == A_PLAIN_ONE ? PLAIN_FILE : type == A_LINK ? LINK : OTHER, (uint64_t)length,
                    changed.tv_sec};
         /* Where another disk is attached, macOS gives the number of the disk around it. */
         bool here = is_on(&r->disks, disk) && !(mounted & DIR_MNTSTATUS_MNTPOINT);
-        take_entry(r, (str){name_at + name.attr_dataoffset, name.attr_length - 1}, f, here, inode, touched.tv_sec);
+        take_entry(r, (str){name_at + name.attr_dataoffset, name.attr_length - 1}, f, here, inode, names, touched.tv_sec);
     }
 #undef NEXT
     return n > 0 ? 1 : n;
@@ -296,7 +309,7 @@ static int next_few(reader *r) {
 }
 #endif
 
-static void begin_reading(reader *r, int folder) { r->folder = folder, r->slowly = NULL; }
+static void begin_reading(reader *r, int folder) { r->folder = folder, r->slowly = NULL, r->missed = false; }
 
 /* Whether it could be read that far. Calls with each few. */
 static bool read_folder(reader *r, void (*take_them)(void *with, reader *r), void *with) {
@@ -374,7 +387,10 @@ static void take_all(void *with, reader *r) {
     for (uint32_t i = 0; i < r->are.n; i++) {
         entry *e = r->are.at + i;
         str full = {path, start + 1 + e->name.n};
-        if (full.n >= sizeof path) continue;
+        if (full.n >= sizeof path) {
+            r->missed = true;
+            continue;
+        }
         if (f->watched || (MAC && e->here)) {
             path[start] = '/';
             memcpy(path + start + 1, e->name.at, e->name.n);
@@ -387,6 +403,8 @@ static void take_all(void *with, reader *r) {
     for (uint32_t i = 0; i < kept; i++) {
         const entry *e = r->are.at + i;
         uint32_t id = add_hashed(w->list, in->id, e->name, e->hash, e->facts);
+        r->missed = r->missed || id == NONE;
+        if (id != NONE && e->linked) add_linked(w->list, id, e->linked);
         if (id == NONE || !e->here) continue;
         if (w->n == w->room) w->todo = must(realloc(w->todo, (w->room = w->room * 2 + 64) * sizeof *w->todo));
         w->todo[w->n++] = (to_read){f, id};
@@ -449,6 +467,7 @@ static void *walk_on(void *of) {
             bool close_soon = atomic_load(&w->open) > w->most_open;
             if (close_soon) f->file = -1;
             if (!read_folder(&r, take_all, &(walk_folder){w, f, t.id})) atomic_fetch_add(&w->unread, 1);
+            else if (!r.missed) set_unread(w->list, t.id, false);
             if (close_soon) close(r.folder), atomic_fetch_sub(&w->open, 1);
             close_folder(w, f);
         }
@@ -478,6 +497,7 @@ static void read_everything(walk *w) {
     pthread_mutex_init(&w->lock, NULL), pthread_cond_init(&w->more, NULL);
     /* The way to the root. */
     uint32_t id = NONE;
+    set_unread(w->list, NONE, true);
     for (const char *at = w->rules->root.at; *at;) {
         size_t n = strcspn(at, "/");
         if (n) id = add(w->list, id, (str){at, n}, (facts){FOLDER, 0, 0});

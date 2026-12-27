@@ -100,6 +100,8 @@ typedef struct {
     uint64_t smaller_than;
     /* Changed since then, in seconds since 1970. With `unchanged_since` too, it is what changed between the two. */
     int64_t changed_since;
+    /* Not 0: only what is right in `below`, and nothing further down. */
+    int32_t directly;
 } finder_filter;
 
 /* Nobody needs that search any more. From any thread. */
@@ -120,7 +122,7 @@ typedef struct {
     /* What to highlight in the path. */
     const finder_range *marks;
     size_t mark_count;
-    /* 0 for folders. Of the first 50 it is looked up again after a search, and `changed` is called if it is another one. */
+    /* 0 for folders, but in finder_list. Of the first 50 it is looked up again after a search, and `changed` is called if it is another one. */
     uint64_t size;
     /* In seconds since 1970. */
     int64_t modified;
@@ -139,6 +141,50 @@ const finder_hit *finder_results_hits(const finder_results *r, size_t *count);
 /* Whether there were others, or may be: a search for very much ends before it has looked everywhere. */
 bool finder_results_more(const finder_results *r);
 void finder_results_free(finder_results *r);
+
+/* How much is in a folder, with all that is further down in it.
+ *
+ * It is the length of the files, as it is shown next to each of them, and not the room they take up on the disk, which is
+ * mostly a little more, and less where a disk packs them or leaves out empty stretches. A file with several names (hard
+ * links) counts once in every folder that has any of them. So what is in two folders may be more than what is in the one
+ * around them. Links count as nothing, and what they lead to only where it is. What was left out with `skip` isn't in
+ * there, nor is the trash. */
+typedef struct {
+    /* In bytes. */
+    uint64_t size;
+    uint64_t files;
+    /* Not 0: there is more, or may be. Something in there may not be read, is on another disk, or wasn't read yet. */
+    int32_t incomplete;
+} finder_total;
+
+/* Whether it is known, and then how much is in this folder. Never waits: until the list is loaded nothing is known, and
+ * `changed` is called when there is.
+ *
+ * For a minute after an app last asked (`hold_seconds`), and as long as finder_end wasn't called, it is right within three
+ * seconds of a change on the disk, and `changed` is called. Then it is looked for less and less often, as for a search.
+ * After finder_touched it is right at once.
+ *
+ * Linux doesn't tell when a file is written to in place, only when one is added, renamed or removed. It is noticed for the
+ * thousand files that changed last, which has most of those that someone works on. For any other one, call finder_touched
+ * with the folder it is in, or else it is noticed when everything is read again, six hours later at most. A Mac tells of
+ * all of them. */
+bool finder_total_of(finder *f, const char *folder, finder_total *total);
+
+enum { FINDER_BIGGEST = 1, FINDER_NEWEST = 2 };
+
+/* The biggest or the most recently changed ones of all that `filter` allows, without anything typed, and no more than
+ * `most`. As in finder_search, `kind` says whether that is files or folders, and with neither it is both. Those that are
+ * alike come by name.
+ *
+ * Here folders are as large as all that is in them: in `size` of a hit, in what `min_size` and `smaller_than` leave out,
+ * and in the order. A folder changes when something is added to it, renamed or taken out, but not when that happens
+ * further down. A file with several names is there with each of them.
+ *
+ * For what a file manager shows of a folder: `.below` that folder, `.directly` 1, and SIZE_MAX for `most`. It is kept up to
+ * date in the same way as finder_total_of says, and like a search it never waits. */
+finder_results *finder_list(finder *f, int32_t order, const finder_filter *filter, size_t most);
+/* One for each hit of finder_list, in the same order. A file has itself as its total. NULL for those of finder_search. */
+const finder_total *finder_results_totals(const finder_results *r);
 
 enum {
     /* Nothing is in memory. */

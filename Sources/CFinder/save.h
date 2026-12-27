@@ -103,7 +103,7 @@ typedef struct {
 
 typedef struct {
     char what[8];
-    uint32_t n, names, bigs, unused;
+    uint32_t n, names, bigs, linked;
     uint64_t text;
     about about;
     /* Of the sizes of the blocks, and of all this. */
@@ -114,11 +114,11 @@ typedef struct {
     uint32_t packed, hash;
 } block;
 
-static const char WHAT[8] = "FINDER2";
+static const char WHAT[8] = "FINDER3";
 
 /* What is saved, one after the other. Numbers are split up into all their first bytes, all their second ones and so on,
  * and if they are much like the one before, only how much they differ is kept. */
-enum { COLUMNS = 7 };
+enum { COLUMNS = 9 };
 typedef struct {
     struct {
         void *at;
@@ -130,14 +130,16 @@ typedef struct {
     size_t first[COLUMNS + 1];
 } columns;
 
-static columns columns_of(list *l, uint32_t n, uint32_t bigs, size_t text) {
+static columns columns_of(list *l, uint32_t n, uint32_t bigs, size_t text, uint32_t linked_n) {
     columns c = {.all = {{l->text, text, 1, 1, false},
                          {l->spots, n * sizeof(spot), 4, 8, true},
                          {(char *)l->spots + 4, n * sizeof(spot), 4, 8, true},
                          {l->kinds, n, 1, 1, false},
                          {l->sizes, n * 4ull, 4, 4, false},
                          {l->times, n * 4ull, 4, 4, true},
-                         {l->big, bigs * 8ull, 1, 1, false}}};
+                         {l->big, bigs * 8ull, 1, 1, false},
+                         {l->unread, n / 8 + 1, 1, 1, false},
+                         {l->linked, linked_n * sizeof(linked), 1, 1, false}}};
     for (int i = 0; i < COLUMNS; i++) {
         size_t each = (size_t)BLOCK / c.all[i].size * c.all[i].apart;
         c.first[i + 1] = c.first[i] + (c.all[i].bytes + each - 1) / each;
@@ -240,9 +242,9 @@ static bool finish(int file, const char *path, const char *half, bool fine) {
 static bool save(list *l, const char *path, about about) {
     list *living_ones = atomic_load(&l->gone_n) ? without_gone(l) : NULL;
     if (living_ones) l = living_ones;
-    header h = {.n = l->n, .names = l->names, .bigs = l->bigs, .text = l->first[l->names], .about = about};
+    header h = {.n = l->n, .names = l->names, .bigs = l->bigs, .text = l->first[l->names], .linked = l->linked_n, .about = about};
     memcpy(h.what, WHAT, sizeof h.what);
-    blocks_work w = {.c = columns_of(l, h.n, h.bigs, h.text)};
+    blocks_work w = {.c = columns_of(l, h.n, h.bigs, h.text, h.linked)};
     size_t count = w.c.first[COLUMNS], bytes = count * sizeof(block);
     enum { AT_ONCE = 64 };
     uint8_t *packed[AT_ONCE];
@@ -316,6 +318,7 @@ static bool is_sound(list *l, const header *h, str root) {
         up = id, way += (uint32_t)n;
     }
     drop(&a);
+    for (uint32_t i = 0; i < h->linked && fine; i++) fine = l->linked[i].id < h->n && l->kinds[l->linked[i].id] == PLAIN_FILE;
     return fine && way == root.n;
 }
 
@@ -329,10 +332,10 @@ static list *load(const char *path, uint64_t options, str root, about *about) {
     blocks_work w = {.file = file};
     if (fstat(file, &is) || !S_ISREG(is.st_mode) || pread(file, &h, sizeof h, 0) != sizeof h || memcmp(h.what, WHAT, sizeof WHAT) ||
         h.hash != hash_of(&h, offsetof(header, hash)) || h.about.options != options || h.n > MOST_THINGS ||
-        !h.n || h.names > h.n || h.names >= MOST_THINGS || h.bigs > MOST_BIG || h.text > min_of(h.names * (uint64_t)LONGEST_NAME_SAVED, ROOM[TEXT] - 1))
+        !h.n || h.names > h.n || h.names >= MOST_THINGS || h.bigs > MOST_BIG || h.linked > MOST_BIG || h.text > min_of(h.names * (uint64_t)LONGEST_NAME_SAVED, ROOM[TEXT] - 1))
         goto done;
     l = new_list();
-    w.c = columns_of(l, h.n, h.bigs, h.text);
+    w.c = columns_of(l, h.n, h.bigs, h.text, h.linked);
     size_t count = w.c.first[COLUMNS], bytes = count * sizeof(block);
     off_t at = (off_t)(sizeof h + bytes);
     if (at > is.st_size) goto wrong;
@@ -342,11 +345,11 @@ static list *load(const char *path, uint64_t options, str root, about *about) {
     if (at != is.st_size) goto wrong;
     get_ready(l, SPOTS, h.n * sizeof(spot)), get_ready(l, KINDS, h.n), get_ready(l, SIZES, h.n * 4ull);
     get_ready(l, TIMES, h.n * 4ull), get_ready(l, GONE, (h.n / 64 + 1) * 8ull), get_ready(l, BIGS, h.bigs * 8ull);
-    get_ready(l, TEXT, h.text + 1);
+    get_ready(l, TEXT, h.text + 1), get_ready(l, UNREAD, (h.n / 64 + 1) * 8ull), get_ready(l, LINKED, h.linked * sizeof(linked));
     share(count, 64, unpack_block, &w);
     if (atomic_load(&w.wrong) || !is_sound(l, &h, root)) goto wrong;
     atomic_store(&l->names, h.names), atomic_store(&l->n, h.n);
-    l->bigs = h.bigs;
+    l->bigs = h.bigs, l->linked_n = h.linked;
     *about = h.about;
     goto done;
 wrong:

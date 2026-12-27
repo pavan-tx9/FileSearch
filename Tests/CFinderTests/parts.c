@@ -840,6 +840,147 @@ static void test_follow(uint64_t first, uint64_t rounds) {
     }
 }
 
+/* ---- How much is in each folder ---- */
+
+/* What is plainly on the disk. Each folder is gone through on its own, with the files that were met in it. */
+typedef struct {
+    uint64_t size, files;
+    bool incomplete;
+} plain;
+static void recount(arena *a, map *met, const char *path, plain *p) {
+    DIR *d = opendir(path);
+    if (!d) p->incomplete = true;
+    for (struct dirent *e; d && (e = readdir(d));) {
+        struct stat is;
+        if (!strcmp(e->d_name, ".") || !strcmp(e->d_name, "..")) continue;
+        const char *inner = joined(a, str_of(path), e->d_name).at;
+        if (lstat(inner, &is)) {
+            p->incomplete = true;
+            continue;
+        }
+        bool is_new = true;
+        if (S_ISDIR(is.st_mode)) recount(a, met, inner, p);
+        if (!S_ISREG(is.st_mode)) continue;
+        map_at(met, is.st_ino, &is_new);
+        if (is_new) p->files++, p->size += (uint64_t)is.st_size;
+    }
+    if (d) closedir(d);
+}
+
+/* Every folder in the list against the disk. */
+static bool totals_are_right(finder *f, const char *root, bool say) {
+    const view *v = f->view;
+    bool right = true;
+    for (uint32_t id = 0; id < v->n && right; id++) {
+        if (v->list->kinds[id] != FOLDER || is_gone(v->list, id)) continue;
+        arena a = {0};
+        str path = path_of(&a, v->list, id);
+        finder_total t = {0};
+        plain p = {0};
+        if (is_in(path, str_of(root))) {
+            recount(&a, &(map){.in = &a}, path.at, &p);
+            CHECK(finder_total_of(f, path.at, &t));
+            right = t.size == p.size && t.files == p.files && !t.incomplete == !p.incomplete;
+            if (!right && say)
+                printf("%s: %llu bytes, %llu files, %d, but there are %llu, %llu, %d\n", path.at, (unsigned long long)t.size,
+                       (unsigned long long)t.files, t.incomplete, (unsigned long long)p.size, (unsigned long long)p.files, p.incomplete);
+        }
+        drop(&a);
+    }
+    return right;
+}
+
+static void touch(finder *f, const char *folder) {
+    str is = str_of(folder);
+    is.at = copy_of(&f->touched_in, is);
+    ADD(&f->touched_in, &f->touched, is);
+}
+
+/* One random change. If nothing but the file itself tells of it, the app does. */
+static void change_a_size(finder *f, const char *root) {
+    const list *l = f->view->list;
+    arena a = {0};
+    folders all = {0}, files = {0};
+    for (uint32_t id = 0; id < how_many(l); id++) {
+        if (is_gone(l, id) || path_of(&a, l, id).n < strlen(root)) continue;
+        if (l->kinds[id] == FOLDER) ADD(&a, &all, id);
+        if (l->kinds[id] == PLAIN_FILE) ADD(&a, &files, id);
+    }
+    uint32_t folder = all.at[below(all.n)], file = NONE, onto = NONE;
+    /* Often the same few. */
+    if (files.n) file = files.at[below(below(2) ? files.n : min_of(files.n, 4))], onto = files.at[below(min_of(files.n, 4))];
+    const char *in = path_of(&a, l, folder).at, *of = file == NONE ? NULL : path_of(&a, l, file).at;
+    char name[80], path[4096];
+    name[random_name(name)] = 0;
+    struct stat is;
+    snprintf(path, sizeof path, "%s/%s", in, name);
+    if (strlen(in) < LONGEST_PATH / 4 && !(MAC && strchr(name, '\xff'))) switch (below(14)) {
+    case 0: case 1: case 2: if (lstat(path, &is)) write_file(path, below(60)); break;
+    case 3: case 4: if (lstat(path, &is)) CHECK(!mkdir(path, 0755)); break;
+    case 5: if (of) CHECK(!unlink(of)); break;
+    /* A larger one than any that is written out. */
+    case 6: if (of) CHECK(!truncate(of, (off_t)below(1000) << below(30))), touch(f, path_of(&a, l, l->spots[file].folder).at); break;
+    case 7: case 11: if (of && lstat(path, &is)) CHECK(!link(of, path)); break;
+    case 12: if (of) CHECK(!rename(of, path_of(&a, l, onto).at)); break;
+    case 8: if (of && lstat(path, &is)) CHECK(!rename(of, path)); break;
+    case 9: if (lstat(path, &is)) CHECK(!symlink(below(2) ? "." : "inner", path)); break;
+    case 10: if (strlen(in) > strlen(root) && !below(3)) remove_all(in); break;
+    /* A folder goes into another one, but not into itself. */
+    default: {
+        const char *what = path_of(&a, l, all.at[below(all.n)]).at;
+        if (strlen(what) > strlen(root) && lstat(path, &is)) (void)!rename(what, path);
+    }
+    }
+    drop(&a);
+}
+
+static void test_totals(uint64_t first, uint64_t rounds) {
+    for (uint64_t seed = first; seed < first + rounds; seed++) {
+        seed_with(seed);
+        char *root = strdup(in_here("world"));
+        remove_all(root);
+        CHECK(!mkdir(root, 0755));
+        finder f = {.root = str_of(root), .hold = 60, .until = now() + 1e6};
+        pthread_mutex_init(&f.lock, NULL), pthread_cond_init(&f.wake, NULL);
+        work w = {.f = &f};
+        rules r = rules_for(f.root, NULL, 0, 0);
+        for (int i = 0; i < 60; i++) {
+            char path[4096];
+            snprintf(path, sizeof path, "%s/f%d", root, i / 3);
+            CHECK(i % 3 || !mkdir(path, 0755));
+            snprintf(path, sizeof path, "%s/f%d/file %d.txt", root, i / 3, i), write_file(path, (size_t)i);
+            char other[4096];
+            snprintf(other, sizeof other, "%s/f%d/also %d", root, i / 6, i);
+            if (i % 3 == 0) CHECK(!link(path, other));
+        }
+        for (int i = 0; i < 3; i++) change_something(root);
+        /* Folders that changed just now are looked at anyway. Most aren't as new as that. */
+        nap(SLACK + 1.1);
+        start_notes(&w.notes);
+        CHECK(read_again(&w, &r, root_now(&f)) && totals_are_right(&f, root, true));
+        for (int k = 0; k < 200; k++) {
+            if (k == 100) nap(SLACK + 1.1), follow(&w, &r);
+            change_a_size(&f, root);
+            CHECK(follow(&w, &r) != CANT_TELL);
+            /* A Mac may tell of it a moment later. */
+            for (int tries = 0; MAC && tries < 100 && !totals_are_right(&f, root, false); tries++) nap(.03), follow(&w, &r);
+            if (!totals_are_right(&f, root, true)) printf("seed %llu, change %d\n", (unsigned long long)seed, k), exit(1);
+        }
+        /* The same from the disk. */
+        char *path = strdup(in_here("saved"));
+        about is, was = {.options = 4};
+        CHECK(save(w.list, path, was));
+        let_go_of_view(f.view), let_go_of_list(w.list);
+        w.list = load(path, 4, f.root, &is);
+        CHECK(w.list);
+        f.view = new_view(w.list, how_many(w.list), NOON, &(openings){0});
+        if (!totals_are_right(&f, root, true)) printf("seed %llu, saved\n", (unsigned long long)seed), exit(1);
+        end_notes(&w.notes);
+        let_go_of_view(f.view), let_go_of_list(w.list), drop(&w.used_in), drop(&r.in), drop(&f.touched_in);
+        remove_all(root), unlink(path), free(path), free(root);
+    }
+}
+
 /* ---- Damaged files ---- */
 
 /* Lists that add up, by someone who means harm. */
@@ -946,6 +1087,7 @@ int main(int n, char **a) {
     else if (!strcmp(a[2], "random")) test_random(first, rounds);
     else if (!strcmp(a[2], "follow")) test_follow(first, rounds);
     else if (!strcmp(a[2], "damage")) test_damage(first, rounds);
+    else if (!strcmp(a[2], "totals")) test_totals(first, rounds);
     else return puts("not a test"), 1;
     printf("%s: all fine\n", a[2]);
 }

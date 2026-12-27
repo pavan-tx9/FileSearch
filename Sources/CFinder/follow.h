@@ -226,7 +226,8 @@ typedef struct {
     MANY(entry) are;
     str path;
     uint32_t id;
-    bool fine;
+    /* Whether it could be looked into, and whether something in there isn't told of. */
+    bool fine, unread;
 } listing;
 
 typedef struct {
@@ -263,12 +264,12 @@ static void list_some(void *of, size_t part) {
         int folder = open(to->path.at, flags);
         if (folder < 0) {
             /* What is in there isn't for this app any more. */
-            to->fine = errno == EACCES || errno == EPERM;
+            to->fine = to->unread = errno == EACCES || errno == EPERM;
             continue;
         }
         if (!fstat(folder, &is) && is_on(&w->disks, is.st_dev)) {
             begin_reading(&r, folder);
-            to->fine = read_folder(&r, keep_entries, to);
+            to->fine = read_folder(&r, keep_entries, to), to->unread = r.missed;
         }
         close(folder);
     }
@@ -285,6 +286,9 @@ typedef struct {
     folders look;
     /* Those that were listed or will be. */
     map met;
+    /* Where in the list's `linked` each one is, and those in there that are new or other than before. */
+    map linked;
+    folders with_names;
     uint32_t asked;
     /* Whether anything changed, or there is no more room. */
     bool news, full;
@@ -294,6 +298,46 @@ static void look_into(catching_up *c, uint32_t folder) {
     bool is_new;
     map_at(&c->met, folder, &is_new);
     if (is_new) ADD(&c->in, &c->look, folder);
+}
+
+/* Notes which file this is, if it has other names, too. */
+static void note_linked(catching_up *c, uint32_t id, uint64_t inode, bool changed) {
+    list *l = c->v->list;
+    if (!c->linked.in) {
+        c->linked.in = &c->in;
+        for (uint32_t i = 0; i < l->linked_n; i++) *map_at(&c->linked, l->linked[i].id, NULL) = i;
+    }
+    const uint32_t *at = map_find(&c->linked, id);
+    bool known = at ? l->linked[*at].inode == inode : !inode;
+    if (inode && (changed || !known)) ADD(&c->in, &c->with_names, id);
+    if (known) return;
+    if (at) atomic_store_explicit(&l->linked[*at].inode, inode, memory_order_relaxed);
+    else *map_at(&c->linked, id, NULL) = l->linked_n, add_linked(l, id, inode);
+    c->news = true;
+}
+
+/* What was noticed of a file by one name is so by its others. Where it had only one until now, nothing tells of the new
+ * one. But that is just as large and as old. */
+static void find_other_names(catching_up *c) {
+    list *l = c->v->list;
+    map like = {.in = &c->in}, last = {.in = &c->in};
+#define LIKE(id) (mixed(noted_size(l, id)) ^ (uint64_t)modified(l, id))
+    for (uint32_t i = 0; i < c->with_names.n; i++) {
+        uint32_t id = c->with_names.at[i];
+        *map_at(&last, l->linked[*map_find(&c->linked, id)].inode, NULL) = id, map_at(&like, LIKE(id), NULL);
+    }
+    for (uint32_t i = 0; last.n && i < l->linked_n; i++) {
+        const uint32_t *id = map_find(&last, l->linked[i].inode);
+        if (id && l->linked[i].inode) set_facts(l, l->linked[i].id, (facts){PLAIN_FILE, noted_size(l, *id), modified(l, *id)});
+    }
+    for (uint32_t id = 0, n = like.n ? how_many(l) : 0; id < n; id++) {
+        struct stat is;
+        if (l->kinds[id] != PLAIN_FILE || is_gone(l, id) || !map_find(&like, LIKE(id))) continue;
+        const uint32_t *at = map_find(&c->linked, id);
+        if (at && l->linked[*at].inode) continue;
+        if (!lstat(path_of(&c->in, l, id).at, &is) && S_ISREG(is.st_mode) && is.st_nlink > 1) note_linked(c, id, is.st_ino, false);
+    }
+#undef LIKE
 }
 
 /* It is gone, with all that was in it when the many were looked at. */
@@ -316,7 +360,9 @@ static void look_at_these(catching_up *c, const uint32_t *ids, uint32_t n) {
             continue;
         }
         facts now = {PLAIN_FILE, (uint64_t)is.st_size, is.st_mtime};
-        if (noted_size(l, id) == now.size && modified(l, id) == now.modified) continue;
+        bool changed = noted_size(l, id) != now.size || modified(l, id) != now.modified;
+        note_linked(c, id, is.st_nlink > 1 ? is.st_ino : 0, changed);
+        if (!changed) continue;
         set_facts(l, id, now);
         c->news = true;
     }
@@ -342,6 +388,7 @@ static void compare(catching_up *c, listing *now, const map *by_hash, bool *met,
     facts was = {l->kinds[id], noted_size(l, id), modified(l, id)};
     bool other_time = was.modified != e->facts.modified && (e->facts.modified || was.kind == PLAIN_FILE);
     bool changed = (was.kind == PLAIN_FILE || was.kind == FOLDER) && (other_time || was.size != e->facts.size);
+    if (was.kind == PLAIN_FILE) note_linked(c, id, e->linked, changed);
     /* If it is only that someone may read it now, a Mac tells of the folder around it. */
     if (was.kind == FOLDER && e->here && (changed || e->touched)) look_into(c, id);
     if (!changed) return;
@@ -360,7 +407,10 @@ static void put_in_list(catching_up *c, listing *now, const folders *later) {
         uint64_t hash = e->hash;
         bool is_new;
         uint32_t *at;
-        if ((met[i] = now->path.n + 1 + e->name.n >= LONGEST_PATH)) continue;
+        if ((met[i] = now->path.n + 1 + e->name.n >= LONGEST_PATH)) {
+            now->unread = true;
+            continue;
+        }
         if ((met[i] = watched && is_skipped(c->rules, joined(&now->in, now->path, e->name.at)))) continue;
         while (at = map_at(&by_hash, hash, &is_new), !is_new && !same(now->are.at[*at].name, e->name)) hash++;
         /* Some disks tell of the same one twice while it changes. */
@@ -377,7 +427,9 @@ static void put_in_list(catching_up *c, listing *now, const folders *later) {
         c->news = true;
         if (id == NONE) c->full = true;
         else if (e->here && e->facts.kind == FOLDER) look_into(c, id);
+        else if (e->linked) note_linked(c, id, e->linked, true);
     }
+    if (is_unread(l, now->id) != now->unread) set_unread(l, now->id, now->unread), c->news = true;
 }
 
 /* Lists the folders in `look`, and those in them that are new, and puts what changed into the list. False if that is too
@@ -403,6 +455,7 @@ static bool catch_up(catching_up *c) {
             if (folder != NONE && is_gone(l, folder)) cross_out(l, id);
         }
     }
+    find_other_names(c);
     return !c->full;
 }
 

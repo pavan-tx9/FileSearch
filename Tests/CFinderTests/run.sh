@@ -16,19 +16,25 @@ build() {
 if [ "${1:-}" = checked ]; then
     build embed 'Tests/CFinderTests/embed.c Sources/CFinder/finder.c' -O1 -fsanitize=address,undefined &
     build parts Tests/CFinderTests/parts.c -O1 -fsanitize=address,undefined &
+    build lists 'Tests/CFinderTests/lists.c Sources/CFinder/finder.c' -O1 -fsanitize=address,undefined &
     build threads 'Tests/CFinderTests/embed.c Sources/CFinder/finder.c' -O1 -fsanitize=thread &
+    build lists.threads 'Tests/CFinderTests/lists.c Sources/CFinder/finder.c' -O1 -fsanitize=thread &
+    all='embed parts lists threads lists.threads'
     less=10
 else
     build embed 'Tests/CFinderTests/embed.c Sources/CFinder/finder.c' -O2 &
     build parts Tests/CFinderTests/parts.c -O2 &
+    build lists 'Tests/CFinderTests/lists.c Sources/CFinder/finder.c' -O2 &
+    all='embed parts lists'
     less=1
 fi
 wait
+for name in $all; do [ -e "$out/$name" ] || { echo "$name can't be built."; exit 1; }; done
 # macOS hands over what changed in memory that it got in ways the checker of threads doesn't see.
 echo 'race:on_changes' >"$out/fine"
 export TSAN_OPTIONS="suppressions=$out/fine"
 run() {
-    name=$1 folder=$out/files.$1.${2:-}
+    name=$1 folder=$out/files.$1.${2:-}.${4:-}
     shift
     mkdir "$folder"
     # Whoever's home it is, nothing in it is read.
@@ -43,5 +49,10 @@ run parts fixed &
 run parts random $((5000 / less)) &
 run parts follow $((40 / less)) &
 run parts damage $((60 / less)) &
+# Each waits now and then until what it made isn't new any more.
+for first in 0 4 8 12 16 20 24 28; do run parts totals 4 $first & done
+for name in $all; do
+    case $name in lists*) for what in sizes lists threads; do run "$name" $what & done ;; esac
+done
 wait
 [ ! -e "$out/failed" ] && echo 'All fine.'
