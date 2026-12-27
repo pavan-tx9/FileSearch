@@ -965,24 +965,32 @@ static void pass_one(run *r, const uint8_t *text, uint32_t n, uint32_t cost) {
 }
 
 /* Of a number no person made up, as in "S0095447023000781", somebody may still know a part. The names with the longest word
- * in them are found by going through all there are. */
+ * in them, however it is written, are found by going through all there are. */
 static void pass_anywhere(run *r, const words *all) {
     const table *t = r->v->names;
     words changed = copy_words(r->in, all);
-    const way *longest = NULL;
+    const word *longest = NULL;
+    uint32_t len = 0;
     for (uint32_t i = 0; i < changed.n; i++) {
         word *w = changed.at + i;
-        if ((w->anywhere = may_be_in_number(w)) && (!longest || w->ways.at->n > longest->n)) longest = w->ways.at;
+        if (!(w->anywhere = may_be_in_number(w))) continue;
+        uint32_t least = NONE;
+        for (uint32_t k = 0; k < w->ways.n; k++) least = (uint32_t)min_of(least, w->ways.at[k].n);
+        if (!longest || least > len) longest = w, len = least;
     }
-    if (!longest || !spend(r->effort, t->text_len / 32)) return;
+    if (!longest) return;
     known *k = &r->spare;
     look_at_fresh(r, &changed, false, k);
     names some = {0};
-    for (const uint8_t *at = t->text, *end = at + t->text_len; at < end; at++) {
-        if (!(at = memmem(at, (size_t)(end - at), longest->text, longest->n)) || !spend(r->effort, 4)) break;
-        uint32_t name = name_at(t, (uint32_t)(at - t->text));
-        if (!some.n || some.at[some.n - 1] != name) ADD(r->in, &some, name);
-        at = t->text + t->first[name + 1] - 1;
+    uint64_t *seen = ZEROS(r->in, uint64_t, t->len / 64 + 1);
+    for (uint32_t i = 0; i < longest->ways.n && spend(r->effort, t->text_len / 32); i++) {
+        const way *way = longest->ways.at + i;
+        for (const uint8_t *at = t->text, *end = at + t->text_len; at < end; at++) {
+            if (!(at = memmem(at, (size_t)(end - at), way->text, way->n)) || !spend(r->effort, 4)) break;
+            uint32_t name = name_at(t, (uint32_t)(at - t->text));
+            if (put_in(seen, name)) ADD(r->in, &some, name);
+            at = t->text + t->first[name + 1] - 1;
+        }
     }
     if (some.n) take_any(r, &changed, &some, false, k);
     forget(k);

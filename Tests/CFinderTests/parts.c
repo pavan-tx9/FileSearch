@@ -212,6 +212,7 @@ static void test_meant(void) {
     FIRST_OF("Users/sam/Sites/home/.vscode/|Applications/Visual Studio Code.app/", "vscode", "Applications/Visual Studio Code.app");
     FIRST_OF("Phonologie Hausarbeit.doc|other.doc", "phonolgie hausarbiet", "Phonologie Hausarbeit.doc");
     FIRST_OF("1-s2.0-S0095447023000781-main.pdf|1-s2.0-S0095447023000111-main.pdf", "23000781", "1-s2.0-S0095447023000781-main.pdf");
+    FIRST_OF("1-s2.0-S0095447023000781-main.pdf|1-s2.0-S0095447023000111-main.pdf", "99999999 | 23000781", "1-s2.0-S0095447023000781-main.pdf");
     FIRST_OF("1-s2.0-S0095447023000781-main.pdf|main.pdf", "'3000781 main", "1-s2.0-S0095447023000781-main.pdf");
     /* Each of many things in a folder is called what the folder is called, but not in that of a film. */
     list *l = list_of("Films/The Last Ferry (1997)/The Last Ferry.mkv|Shoots/2022-05-21 Hochzeit Anna & Jonas/03 Export/");
