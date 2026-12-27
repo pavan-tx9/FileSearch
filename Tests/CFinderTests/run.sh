@@ -46,9 +46,10 @@ run() {
     cat "$folder.txt"
     touch "$out/failed"
 }
+# Looks at how long a search takes, so nothing else runs meanwhile.
+run parts fixed
 run embed &
 [ ! -e "$out/threads" ] || run threads &
-run parts fixed &
 run parts random $((5000 / less)) &
 run parts follow $((40 / less)) &
 run parts damage $((60 / less)) &
