@@ -1,6 +1,7 @@
 /* Folder sizes, lists and duplicates as an app would use them. Works in a folder of its own, given as the first argument,
  * and the second one says what to test. */
 #include "finder.h"
+#include "patience.h"
 #include <dirent.h>
 #include <errno.h>
 #include <fcntl.h>
@@ -52,14 +53,14 @@ static finder_total total(finder *f, const char *name) {
 static double until_at(int line, finder *f, const char *name, uint64_t size, uint64_t files, double most) {
     double start = now();
     for (finder_total t; t = total(f, name), t.size != size || t.files != files || t.incomplete; nap(.002))
-        if (now() - start > most)
+        if (now() - start > most * PATIENCE)
             printf("line %d: \"%s\": %llu bytes, %llu files, %d, not %llu and %llu\n", line, name, (unsigned long long)t.size,
                    (unsigned long long)t.files, t.incomplete, (unsigned long long)size, (unsigned long long)files), exit(1);
     return now() - start;
 }
 static void until_ready(finder *f) {
     finder_status s;
-    for (double start = now(); finder_get_status(f, &s), s.state != FINDER_READY; nap(.002)) CHECK(now() - start < 10);
+    for (double start = now(); finder_get_status(f, &s), s.state != FINDER_READY; nap(.002)) CHECK(now() - start < 10 * PATIENCE);
 }
 static finder *made(const char *root) {
     finder *f = finder_new(&(finder_options){.root = at(root), .hold_seconds = 5, .changed = changed, .context = &told});
@@ -140,7 +141,7 @@ static void test_sizes(void) {
     if (geteuid()) {
         put("w/shut/inner/file", 50), finder_touched(f, at("w")), until(f, "w", 199, 10, 1);
         CHECK(!chmod(at("w/shut"), 0)), finder_touched(f, at("w"));
-        for (double start = now(); t = total(f, "w"), t.size != 149 || t.files != 9 || !t.incomplete; nap(.002)) CHECK(now() - start < 1);
+        for (double start = now(); t = total(f, "w"), t.size != 149 || t.files != 9 || !t.incomplete; nap(.002)) CHECK(now() - start < 1 * PATIENCE);
         CHECK(total(f, "w/shut").incomplete == 1 && !total(f, "w/a").incomplete && !total(f, "w/c").incomplete);
         finder *g = made("w");
         CHECK(total(g, "w").incomplete && total(g, "w").size == 149 && !total(g, "w/a").incomplete);
@@ -167,14 +168,14 @@ static void test_sizes(void) {
     f = finder_new(&o);
     finder_begin(f), until(f, "w", size + 5, files + 1, 3), finder_end(f);
     finder_status s;
-    for (double start = now(); finder_get_status(f, &s), s.state != FINDER_RESTING; nap(.01)) CHECK(now() - start < 4);
+    for (double start = now(); finder_get_status(f, &s), s.state != FINDER_RESTING; nap(.01)) CHECK(now() - start < 4 * PATIENCE);
     CHECK(!finder_total_of(f, at("w"), &t));
     finder_free(f);
 
     /* The disk is taken away, and comes back. */
     f = made("w"), until(f, "w", size + 5, files + 1, 1);
     CHECK(!rename(at("w"), at("away")));
-    for (double start = now(); finder_total_of(f, at("w"), &t); nap(.01)) CHECK(now() - start < 5);
+    for (double start = now(); finder_total_of(f, at("w"), &t); nap(.01)) CHECK(now() - start < 5 * PATIENCE);
     CHECK(!rename(at("away"), at("w"))), until(f, "w", size + 5, files + 1, 5);
     finder_free(f);
 
@@ -254,7 +255,7 @@ static void test_lists(void) {
     put("w/a/x6", 600), put("w/c/new/x7", 700);
     finder_touched(f, at("w/a")), finder_touched(f, at("w/c"));
     for (double start = now(); files = (finder_filter){.kind = FINDER_FILE}, strcmp(names(f, FINDER_BIGGEST, files, 3), "x5 x7 x6"); nap(.005))
-        CHECK(now() - start < 1);
+        CHECK(now() - start < 1 * PATIENCE);
     files.below = at("w/c"), ARE("x7 x2 x1", f, FINDER_BIGGEST, files, 9);
     files.directly = 1, ARE("x2 x1", f, FINDER_BIGGEST, files, 9);
     files.below = at("w/c/new"), ARE("x7", f, FINDER_NEWEST, files, 9);

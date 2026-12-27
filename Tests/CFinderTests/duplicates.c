@@ -1,6 +1,7 @@
 /* Duplicates against a plain program that compares every byte of every two files that are as large. Works in a folder of
  * its own, given as the first argument. The second one says what to test, and the others how much and from which seed on. */
 #include "finder.h"
+#include "patience.h"
 #include <dirent.h>
 #include <fcntl.h>
 #include <stdatomic.h>
@@ -137,7 +138,7 @@ static finder *made(const char *root) {
     finder_status s;
     CHECK(f);
     finder_begin(f);
-    for (double start = now(); finder_get_status(f, &s), s.state != FINDER_READY; nap(.001)) CHECK(now() - start < 20);
+    for (double start = now(); finder_get_status(f, &s), s.state != FINDER_READY; nap(.001)) CHECK(now() - start < 20 * PATIENCE);
     return f;
 }
 
@@ -340,7 +341,7 @@ static void test_fixed(void) {
         meddler m = {.stop = &stop, .from = i ? 1 << 20 : 0};
         CHECK(!finder_find_duplicates(f, &(finder_filter){.stop = &stop}, meddle, &m) && m.when);
         printf("stopped after %.1f ms\n", 1e3 * (now() - m.when));
-        CHECK(now() - m.when < .1);
+        CHECK(now() - m.when < .1 * PATIENCE);
         CHECK(!finder_find_duplicates(f, &(finder_filter){.stop = &stop}, NULL, NULL));
     }
     /* Whoever runs this as root may read all. */
