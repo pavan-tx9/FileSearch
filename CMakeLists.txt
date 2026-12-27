@@ -1,5 +1,5 @@
 cmake_minimum_required(VERSION 3.16)
-project(finder VERSION 1.0.0 LANGUAGES C)
+project(finder VERSION 1.1.0 LANGUAGES C)
 include(GNUInstallDirs)
 
 if(PROJECT_SOURCE_DIR STREQUAL CMAKE_SOURCE_DIR)
@@ -16,7 +16,7 @@ add_library(finder Sources/CFinder/finder.c)
 add_library(finder::finder ALIAS finder)
 set_target_properties(finder PROPERTIES
     C_STANDARD 11 C_EXTENSIONS ON POSITION_INDEPENDENT_CODE ON
-    VERSION ${PROJECT_VERSION} SOVERSION ${PROJECT_VERSION_MAJOR}
+    VERSION ${PROJECT_VERSION} SOVERSION ${PROJECT_VERSION_MAJOR}.${PROJECT_VERSION_MINOR}
     PUBLIC_HEADER Sources/CFinder/include/finder.h)
 target_include_directories(finder PUBLIC
     $<BUILD_INTERFACE:${CMAKE_CURRENT_SOURCE_DIR}/Sources/CFinder/include>

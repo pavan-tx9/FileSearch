@@ -13,6 +13,19 @@
 
 #define CHECK(what) ((what) ? (void)0 : (printf("line %d: not so: %s\n", __LINE__, #what), exit(1)))
 
+/* The checker of threads now and then stops all of them for seconds on a Mac, to look up the name of a function. */
+#if defined __SANITIZE_THREAD__
+enum { PATIENCE = 8 };
+#elif defined __has_feature
+#if __has_feature(thread_sanitizer)
+enum { PATIENCE = 8 };
+#else
+enum { PATIENCE = 1 };
+#endif
+#else
+enum { PATIENCE = 1 };
+#endif
+
 static char *top;
 static atomic_int told;
 
@@ -61,7 +74,7 @@ static size_t found(finder *f, const char *typed, const finder_filter *filter, c
 static double until_at(int line, finder *f, const char *typed, size_t many, double most) {
     double start = now();
     while (found(f, typed, NULL, NULL) != many) {
-        if (now() - start > most) printf("line %d: \"%s\": %zu, not %zu\n", line, typed, found(f, typed, NULL, NULL), many), exit(1);
+        if (now() - start > most * PATIENCE) printf("line %d: \"%s\": %zu, not %zu\n", line, typed, found(f, typed, NULL, NULL), many), exit(1);
         nap(.005);
     }
     return now() - start;
@@ -74,7 +87,7 @@ static int state(finder *f) {
 #define until_state(f, want, most) until_state_at(__LINE__, f, want, most)
 static void until_state_at(int line, finder *f, int32_t want, double most) {
     for (double start = now(); state(f) != want; nap(.005))
-        if (now() - start > most) printf("line %d: state %d, not %d\n", line, state(f), want), exit(1);
+        if (now() - start > most * PATIENCE) printf("line %d: state %d, not %d\n", line, state(f), want), exit(1);
 }
 static void *searcher(void *f) {
     const char *typed[] = {"report", "a", "repotr", "'txt", "deep n7", "nothing like it", "", "|", "!a", "\xff\xfe"};
@@ -188,7 +201,7 @@ int main(int n, char **a) {
     CHECK(strcmp(first, at("world/deep/n13/thing 333.dat")));
     for (int i = 0; i < 5; i++) finder_opened(f, at("world/deep/n13/thing 333.dat"));
     for (double start = now(); found(f, "thing", NULL, first), strcmp(first, at("world/deep/n13/thing 333.dat")); nap(.01))
-        CHECK(now() - start < 2);
+        CHECK(now() - start < 2 * PATIENCE);
 
     /* Nobody searches any more. */
     finder_end(f);
@@ -203,7 +216,7 @@ int main(int n, char **a) {
     /* Again, from the disk. Once it says that it's ready, all is there. */
     finder_begin(f), finder_begin(f), finder_end(f);
     double begun = now();
-    while (state(f) != FINDER_READY) CHECK(now() - begun < 1);
+    while (state(f) != FINDER_READY) CHECK(now() - begun < 1 * PATIENCE);
     CHECK(found(f, "report", NULL, NULL) == 3);
     printf("loaded after %.1f ms\n", 1e3 * (now() - begun));
     until(f, "while resting", 1, 2);
@@ -302,7 +315,7 @@ int main(int n, char **a) {
     until(f, "shortcut", 1, 4), nap(3.2);
     put("disk/photos/lake.jpg", 9000), finder_touched(f, at("disk/shortcut"));
     double told = now();
-    for (w = (finder_filter){.min_size = 9000}; !found(f, "lake", &w, NULL); nap(.02)) CHECK(now() - told < 1.5);
+    for (w = (finder_filter){.min_size = 9000}; !found(f, "lake", &w, NULL); nap(.02)) CHECK(now() - told < 1.5 * PATIENCE);
     /* Nothing else is there that is only called much the same. */
     w = (finder_filter){.below = at("disk/ph\303\266tos")};
     CHECK(found(f, "lake", &w, NULL) == 0);
@@ -326,14 +339,14 @@ int main(int n, char **a) {
     w = (finder_filter){.min_size = 5000};
     printf("another size after ");
     double since = now();
-    for (; !found(f, "beach", &w, NULL); nap(.02)) CHECK(now() - since < 6), found(f, now() - since > 1 ? "beach" : "each", NULL, NULL);
+    for (; !found(f, "beach", &w, NULL); nap(.02)) CHECK(now() - since < 6 * PATIENCE), found(f, now() - since > 1 ? "beach" : "each", NULL, NULL);
     printf("%.0f ms\n", 1e3 * (now() - since));
 
     /* The same is searched for again and again, and nothing else is. */
     nap(1.2);
     put("disk/photos/beach.jpg", 7000), since = now();
     for (uint64_t size = 0; size != 7000; nap(.1)) {
-        CHECK(now() - since < 8);
+        CHECK(now() - since < 8 * PATIENCE);
         r = finder_search(f, "beach", NULL, 9);
         if ((hit = finder_results_hits(r, &count)), count) size = hit->size;
         finder_results_free(r);
@@ -397,7 +410,7 @@ int main(int n, char **a) {
         nap(i * .002);
         double start = now();
         finder_free(f);
-        CHECK(now() - start < 1);
+        CHECK(now() - start < 1 * PATIENCE);
     }
     free((char *)skip[0]), free(world), free(top);
     puts("all fine");
