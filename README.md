@@ -134,7 +134,7 @@ These are 625 searches on made-up computers of 160,000 to 340,000 files, set up 
 | Memory while someone searches | 37 MB |
 | Memory the rest of the time | 9 MB |
 
-On a Mac with 2.4 million files, three searches took 0.2 to 0.8 ms. `Tests/Ranking/run.sh` measures FileSearch again.
+On a Mac with 2.4 million files, three searches took 0.4 to 2 ms. It used 166 MB while someone searched, 191 MB with folder sizes, and 2.5 MB the rest of the time. `Tests/Ranking/run.sh` measures FileSearch again.
 
 ## Try it
 

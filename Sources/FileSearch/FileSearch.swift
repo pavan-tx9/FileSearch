@@ -162,6 +162,8 @@ public final class FileSearch: @unchecked Sendable {
     private let finder: OpaquePointer
     private let listener: Listener
     private let queue = DispatchQueue(label: "FileSearch", qos: .userInteractive, attributes: .concurrent)
+    /// For what reads many files, and mustn't slow down what someone waits for.
+    private let slowQueue = DispatchQueue(label: "FileSearch.duplicates", qos: .utility, attributes: .concurrent)
 
     /// Called on the main thread when there is something new, or `status` has another state: search again. Don't have it
     /// keep this search alive: `[weak model]`.
@@ -269,10 +271,10 @@ public final class FileSearch: @unchecked Sendable {
     }
 
     /// Does this on another thread, and tells it to stop when the task is cancelled.
-    private func elsewhere<T: Sendable>(_ what: @escaping @Sendable (Stop) -> T) async -> T? {
+    private func elsewhere<T: Sendable>(slowly: Bool = false, _ what: @escaping @Sendable (Stop) -> T) async -> T? {
         let stop = Stop()
         let found: T = await withTaskCancellationHandler {
-            await withCheckedContinuation { done in queue.async { done.resume(returning: what(stop)) } }
+            await withCheckedContinuation { done in (slowly ? slowQueue : queue).async { done.resume(returning: what(stop)) } }
         } onCancel: {
             stop.stop()
         }
@@ -318,7 +320,7 @@ public final class FileSearch: @unchecked Sendable {
     public func duplicates(
         filter: Filter = Filter(minimumSize: 1), progress: @escaping @Sendable (Double) -> Void = { _ in }
     ) async -> Duplicates? {
-        await elsewhere { stop -> Duplicates? in
+        await elsewhere(slowly: true) { stop -> Duplicates? in
             let progress = Progress(progress)
             let found = self.with(filter, stop) { only in
                 finder_find_duplicates(

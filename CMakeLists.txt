@@ -1,5 +1,5 @@
 cmake_minimum_required(VERSION 3.16)
-project(finder VERSION 1.1.0 LANGUAGES C)
+project(finder VERSION 1.2.0 LANGUAGES C)
 include(GNUInstallDirs)
 
 if(PROJECT_SOURCE_DIR STREQUAL CMAKE_SOURCE_DIR)
