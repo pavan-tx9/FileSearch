@@ -186,6 +186,35 @@ finder_results *finder_list(finder *f, int32_t order, const finder_filter *filte
 /* One for each hit of finder_list, in the same order. A file has itself as its total. NULL for those of finder_search. */
 const finder_total *finder_results_totals(const finder_results *r);
 
+typedef struct finder_duplicates finder_duplicates;
+
+typedef struct {
+    /* Of each one, in bytes. */
+    uint64_t size;
+    size_t count;
+    /* In order. */
+    const char *const *paths;
+} finder_group;
+
+/* Looks for files that are the same to the last byte, among those `filter` allows. The groups that would free the most room
+ * come first.
+ *
+ * Unlike all else here this reads files, all of those that may be the same, and only comes back when it is done: call it
+ * on a thread of its own. It only reads, on several threads, and only while it runs. `progress` may be NULL. It is
+ * called ten times a second at most, from any thread, but never from two at once. `done` never goes back, and is `all` at
+ * the end. To stop it at once, call finder_stop with the filter's `stop`, also from in there.
+ *
+ * Names of one and the same file (hard links) are no duplicates, and only the first of them is told. Left out are files
+ * that change while this goes on, that may not be read, and those a Mac only has in the cloud, which are never fetched.
+ * Empty files are all the same: `min_size` 1 leaves them out. It is about the files that are in the list, so wait for
+ * FINDER_READY. NULL if it was stopped, or nothing is loaded. */
+finder_duplicates *finder_find_duplicates(finder *f, const finder_filter *filter,
+                                          void (*progress)(void *context, uint64_t done, uint64_t all), void *context);
+const finder_group *finder_duplicates_groups(const finder_duplicates *d, size_t *count);
+/* How many files were left out for one of those reasons, though others are as large. */
+uint64_t finder_duplicates_skipped(const finder_duplicates *d);
+void finder_duplicates_free(finder_duplicates *d);
+
 enum {
     /* Nothing is in memory. */
     FINDER_RESTING = 0,

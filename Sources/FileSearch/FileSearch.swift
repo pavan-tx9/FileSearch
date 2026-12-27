@@ -118,6 +118,26 @@ public final class FileSearch: @unchecked Sendable {
         public let more: Bool
     }
 
+    /// Files that are the same to the last byte. Nothing is ever deleted.
+    public struct Duplicates: Sendable {
+        public struct Group: Hashable, Sendable {
+            /// Of each file, in bytes.
+            public let size: Int
+            public let paths: [String]
+            public var urls: [URL] { paths.map { URL(fileURLWithPath: $0, isDirectory: false) } }
+        }
+        /// Those that would free the most room come first.
+        public let groups: [Group]
+        /// Files that changed while they were read, may not be read, or are only in the cloud.
+        public let skipped: Int
+    }
+
+    /// Whom to tell how far it is.
+    private final class Progress: Sendable {
+        let tell: @Sendable (Double) -> Void
+        init(_ tell: @escaping @Sendable (Double) -> Void) { self.tell = tell }
+    }
+
     /// What the library calls. It outlives neither the finder nor this.
     private final class Listener: @unchecked Sendable {
         private let lock = NSLock()
@@ -284,12 +304,47 @@ public final class FileSearch: @unchecked Sendable {
         search(typed, filter: filter, most: most, stop: nil)
     }
 
+    /// Reads all files that may be the same and compares them, which can take minutes. When the task is cancelled it ends at
+    /// once, and this is `nil`, as it is when the list isn't loaded: wait until `status.state` is `.ready`.
+    ///
+    /// Hard links to one file are no duplicates, and files that are only in the cloud aren't fetched.
+    ///
+    /// - Parameters:
+    ///   - filter: Where to look, and for what. Empty files are all the same, unless `minimumSize` is 1.
+    ///   - progress: From 0 to 1, up to ten times a second, on any thread.
+    public func duplicates(
+        filter: Filter = Filter(minimumSize: 1), progress: @escaping @Sendable (Double) -> Void = { _ in }
+    ) async -> Duplicates? {
+        await elsewhere { stop -> Duplicates? in
+            let progress = Progress(progress)
+            let found = self.with(filter, stop) { only in
+                finder_find_duplicates(
+                    self.finder, &only,
+                    { context, done, all in
+                        let progress = Unmanaged<Progress>.fromOpaque(context!).takeUnretainedValue()
+                        progress.tell(all == 0 ? 1 : Double(done) / Double(all))
+                    }, Unmanaged.passUnretained(progress).toOpaque())
+            }
+            withExtendedLifetime(progress) {}
+            guard let found else { return nil }
+            defer { finder_duplicates_free(found) }
+            var count = 0
+            let first = finder_duplicates_groups(found, &count)
+            let groups = UnsafeBufferPointer(start: first, count: count).map { group in
+                Duplicates.Group(
+                    size: Int(clamping: group.size),
+                    paths: UnsafeBufferPointer(start: group.paths, count: group.count).map { String(cString: $0!) })
+            }
+            return Duplicates(groups: groups, skipped: Int(clamping: finder_duplicates_skipped(found)))
+        } ?? nil
+    }
+
     private func search(_ typed: String, filter: Filter, most: Int, stop: Stop?) -> Results {
         results(filter, stop) { finder_search(finder, typed, &$0, max(most, 0)) }
     }
 
     /// What `find` finds with this filter.
-    private func results(_ filter: Filter, _ stop: Stop?, _ find: (inout finder_filter) -> OpaquePointer?) -> Results {
+    private func with(_ filter: Filter, _ stop: Stop?, _ find: (inout finder_filter) -> OpaquePointer?) -> OpaquePointer? {
         defer { withExtendedLifetime(stop) {} }
         var only = finder_filter()
         only.directly = filter.directly ? 1 : 0
@@ -299,15 +354,15 @@ public final class FileSearch: @unchecked Sendable {
         only.smaller_than = filter.maximumSize.map { UInt64(max($0, 0)) + 1 } ?? 0
         only.changed_since = Int64(filter.changedSince?.timeIntervalSince1970 ?? 0)
         only.unchanged_since = Int64(filter.unchangedSince?.timeIntervalSince1970 ?? 0)
-        let results: OpaquePointer?
-        if let below = filter.below?.path {
-            results = below.withCString {
-                only.below = $0
-                return find(&only)
-            }
-        } else {
-            results = find(&only)
+        guard let below = filter.below?.path else { return find(&only) }
+        return below.withCString {
+            only.below = $0
+            return find(&only)
         }
+    }
+
+    private func results(_ filter: Filter, _ stop: Stop?, _ find: (inout finder_filter) -> OpaquePointer?) -> Results {
+        let results = with(filter, stop, find)
         defer { finder_results_free(results) }
         var count = 0
         let first = finder_results_hits(results, &count)

@@ -150,6 +150,32 @@ final class FileSearchTests: XCTestCase {
         XCTAssertNil(none)
     }
 
+    func testDuplicates() async throws {
+        let copies = root.appendingPathComponent("Copies")
+        try files.createDirectory(at: copies, withIntermediateDirectories: true)
+        for name in ["a", "b", "c"] { try Data(repeating: 7, count: 20_000).write(to: copies.appendingPathComponent(name)) }
+        try Data(repeating: 8, count: 20_000).write(to: copies.appendingPathComponent("d"))
+        let search = try made()
+        let early = await search.duplicates()
+        XCTAssertNil(early)
+        try await ready(search)
+        let whole = expectation(description: "progress comes to its end")
+        whole.assertForOverFulfill = false
+        let found = await search.duplicates(filter: .init(minimumSize: 2)) { if $0 == 1 { whole.fulfill() } }
+        await fulfillment(of: [whole], timeout: 5)
+        XCTAssertEqual(found?.groups.map(\.size), [20_000])
+        XCTAssertEqual(found?.groups.first?.urls.map(\.lastPathComponent), ["a", "b", "c"])
+        XCTAssertEqual(found?.skipped, 0)
+        let ones = await search.duplicates(filter: .init(below: root.appendingPathComponent("Invoices")))
+        XCTAssertEqual(ones?.groups.first?.paths.count, 300)
+        let task = Task { () -> FileSearch.Duplicates? in
+            withUnsafeCurrentTask { $0?.cancel() }
+            return await search.duplicates()
+        }
+        let none = await task.value
+        XCTAssertNil(none)
+    }
+
     func testWhatWasOpenedComesFirst() async throws {
         let search = try made()
         try await ready(search)

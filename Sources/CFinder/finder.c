@@ -7,6 +7,7 @@
 #include "follow.h"
 #include "lists.h"
 #include "marks.h"
+#include "same.h"
 #include "save.h"
 
 /* In seconds. */
@@ -822,6 +823,35 @@ finder_results *finder_list(finder *f, int32_t order, const finder_filter *filte
     drop(&a);
     let_go_of_view(v);
     return r ? r : must(calloc(1, sizeof *r));
+}
+
+finder_duplicates *finder_find_duplicates(finder *f, const finder_filter *filter,
+                                          void (*progress)(void *context, uint64_t done, uint64_t all), void *context) {
+    if (!f) return NULL;
+    str root;
+    pthread_mutex_lock(&f->lock);
+    view *v = in_use(f, &root);
+    if (f->state == FINDER_RESTING) stir(f);
+    pthread_mutex_unlock(&f->lock);
+    arena a = {0};
+    only o;
+    finder_duplicates *d = NULL;
+    if (v && !read_filter(&a, v, root, filter, &o)) d = must(calloc(1, sizeof *d));
+    else if (v) d = find_same(v, o, filter ? filter->stop : NULL, progress, context);
+    drop(&a);
+    let_go_of_view(v);
+    return d;
+}
+
+const finder_group *finder_duplicates_groups(const finder_duplicates *d, size_t *count) {
+    if (count) *count = d ? d->groups.n : 0;
+    return d ? d->groups.at : NULL;
+}
+
+uint64_t finder_duplicates_skipped(const finder_duplicates *d) { return d ? d->skipped : 0; }
+
+void finder_duplicates_free(finder_duplicates *d) {
+    if (d) drop(&d->in), free(d);
 }
 
 const finder_total *finder_results_totals(const finder_results *r) { return r && r->n ? r->totals : NULL; }

@@ -17,15 +17,18 @@ if [ "${1:-}" = checked ]; then
     build embed 'Tests/CFinderTests/embed.c Sources/CFinder/finder.c' -O1 -fsanitize=address,undefined &
     build parts Tests/CFinderTests/parts.c -O1 -fsanitize=address,undefined &
     build lists 'Tests/CFinderTests/lists.c Sources/CFinder/finder.c' -O1 -fsanitize=address,undefined &
+    build duplicates 'Tests/CFinderTests/duplicates.c Sources/CFinder/finder.c' -O1 -fsanitize=address,undefined &
     build threads 'Tests/CFinderTests/embed.c Sources/CFinder/finder.c' -O1 -fsanitize=thread &
     build lists.threads 'Tests/CFinderTests/lists.c Sources/CFinder/finder.c' -O1 -fsanitize=thread &
-    all='embed parts lists threads lists.threads'
+    build duplicates.threads 'Tests/CFinderTests/duplicates.c Sources/CFinder/finder.c' -O1 -fsanitize=thread &
+    all='embed parts lists duplicates threads lists.threads duplicates.threads'
     less=10
 else
     build embed 'Tests/CFinderTests/embed.c Sources/CFinder/finder.c' -O2 &
     build parts Tests/CFinderTests/parts.c -O2 &
     build lists 'Tests/CFinderTests/lists.c Sources/CFinder/finder.c' -O2 &
-    all='embed parts lists'
+    build duplicates 'Tests/CFinderTests/duplicates.c Sources/CFinder/finder.c' -O2 &
+    all='embed parts lists duplicates'
     less=1
 fi
 wait
@@ -52,7 +55,10 @@ run parts damage $((60 / less)) &
 # Each waits now and then until what it made isn't new any more.
 for first in 0 4 8 12 16 20 24 28; do run parts totals 4 $first & done
 for name in $all; do
-    case $name in lists*) for what in sizes lists threads; do run "$name" $what & done ;; esac
+    case $name in
+    lists*) for what in sizes lists threads; do run "$name" $what & done ;;
+    duplicates*) run "$name" fixed & run "$name" random $((100 / less)) & ;;
+    esac
 done
 wait
 [ ! -e "$out/failed" ] && echo 'All fine.'
