@@ -49,6 +49,7 @@ typedef struct {
     /* `found` belongs to who has it, and `progress` is called by nobody else. */
     pthread_mutex_t lock;
     finder_duplicates *found;
+    part_of *each;
 } same_work;
 
 static bool is_over(const same_work *w) { return is_stopped(&(effort){.stop = w->stop}); }
@@ -60,6 +61,26 @@ static void get_on(same_work *w, uint64_t bytes) {
     w->progress(w->context, atomic_load(&w->done), w->to_do);
     pthread_mutex_unlock(&w->lock);
 }
+
+/* On this thread, macOS gives an error instead of fetching what is only in the cloud. Says how it was before. */
+#ifdef __APPLE__
+static int fetching(int how) {
+    int was = getiopolicy_np(IOPOL_TYPE_VFS_MATERIALIZE_DATALESS_FILES, IOPOL_SCOPE_THREAD);
+    setiopolicy_np(IOPOL_TYPE_VFS_MATERIALIZE_DATALESS_FILES, IOPOL_SCOPE_THREAD, how);
+    return was;
+}
+enum { NEVER = IOPOL_MATERIALIZE_DATALESS_FILES_OFF };
+#else
+static int fetching(int how) { return how; }
+enum { NEVER };
+#endif
+
+static void without_fetching(void *of, size_t part) {
+    same_work *w = of;
+    fetching(NEVER), w->each(w, part);
+}
+
+static void share_same(same_work *w, size_t parts, part_of *each) { w->each = each, share(parts, readers(), without_fetching, w); }
 
 static void take_facts(alike *to, const struct stat *is) {
 #ifdef __APPLE__
@@ -133,15 +154,79 @@ static int by_size(const void *a, const void *b) {
     return x->inode != y->inode ? (x->inode < y->inode ? 1 : -1) : (x->id > y->id) - (x->id < y->id);
 }
 
+/* ---- What goes free ---- */
+
+typedef struct {
+    /* Clones share it. 0 if that isn't known. */
+    uint64_t stream;
+    /* What goes free if only this one is deleted. */
+    uint64_t alone;
+    /* How many share all of it, here or elsewhere. 0 if that isn't known. */
+    uint32_t clones;
+} space;
+
+static space space_of(const char *path, uint64_t size) {
+    struct stat is;
+    if (lstat(path, &is) || is.st_nlink > 1) return (space){0};
+#ifdef __APPLE__
+    /* As in <sys/attr.h>, but not in older ones. */
+    enum { HOW_MANY_CLONES = 0x1000 };
+    struct attrlist want = {.bitmapcount = ATTR_BIT_MAP_COUNT, .commonattr = ATTR_CMN_RETURNED_ATTRS,
+                            .forkattr = ATTR_CMNEXT_PRIVATESIZE | ATTR_CMNEXT_CLONEID | HOW_MANY_CLONES};
+    struct __attribute__((packed, aligned(4))) {
+        uint32_t size;
+        attribute_set_t has;
+        off_t alone;
+        uint64_t stream;
+        uint32_t clones;
+    } got = {0};
+    unsigned how = FSOPT_NOFOLLOW | FSOPT_ATTR_CMN_EXTENDED | FSOPT_PACK_INVAL_ATTRS;
+    if (getattrlist(path, &want, &got, sizeof got, how)) {
+        want.forkattr &= ~(attrgroup_t)HOW_MANY_CLONES;
+        if (getattrlist(path, &want, &got, sizeof got, how)) got.has.forkattr = 0;
+    }
+    /* Other disks than those of a Mac have no clones. */
+    if (got.has.forkattr & ATTR_CMNEXT_PRIVATESIZE)
+        return (space){got.has.forkattr & ATTR_CMNEXT_CLONEID ? got.stream ^ mixed((uint64_t)is.st_dev) : 0, min_of(size, (uint64_t)got.alone),
+                       got.has.forkattr & HOW_MANY_CLONES ? got.clones : 0};
+#endif
+    return (space){0, size, 1};
+}
+
+static int by_stream(const void *a, const void *b) {
+    const space *x = a, *y = b;
+    return (x->stream > y->stream) - (x->stream < y->stream);
+}
+
+/* At least this goes free when all but one of them are deleted, whichever stays. */
+static uint64_t room_of(const char *const *paths, size_t n, uint64_t size) {
+    space *all = must(malloc(n * sizeof *all));
+    uint64_t sum = 0, most = 0;
+    for (size_t i = 0; i < n; i++) all[i] = space_of(paths[i], size);
+    qsort(all, n, sizeof *all, by_stream);
+    for (size_t from = 0, to; from < n; from = to) {
+        for (to = from + 1; to < n && all[from].stream && all[to].stream == all[from].stream;) to++;
+        /* Clones only free anything once the last one goes, and it may be somewhere else. */
+        uint64_t gone = to - from == 1 ? all[from].alone : all[from].clones == to - from ? size : 0;
+        sum += gone, most = max_of(most, gone);
+    }
+    free(all);
+    return sum - most;
+}
+
 static int by_path(const void *a, const void *b) { return strcmp(*(const char *const *)a, *(const char *const *)b); }
 
 static void add_same(same_work *w, const bunch *b) {
     pthread_mutex_lock(&w->lock);
     arena *a = &w->found->in;
     const char **paths = TAKE(a, const char *, b->n);
+    uint64_t size = w->all[b->first].size;
     for (size_t i = 0; i < b->n; i++) paths[i] = path_of(a, w->v->list, w->all[b->first + i].id).at;
     qsort(paths, b->n, sizeof *paths, by_path);
-    ADD(a, &w->found->groups, (finder_group){w->all[b->first].size, b->n, paths});
+    pthread_mutex_unlock(&w->lock);
+    uint64_t room = room_of(paths, b->n, size);
+    pthread_mutex_lock(&w->lock);
+    ADD(a, &w->found->groups, (finder_group){size, b->n, paths, room});
     pthread_mutex_unlock(&w->lock);
 }
 
@@ -192,8 +277,7 @@ static void compare_part(void *of, size_t i) {
 
 static int by_room(const void *a, const void *b) {
     const finder_group *x = a, *y = b;
-    uint64_t of_x = x->size * (x->count - 1), of_y = y->size * (y->count - 1);
-    return of_x != of_y ? (of_x < of_y ? 1 : -1) : strcmp(*x->paths, *y->paths);
+    return x->room != y->room ? (x->room < y->room ? 1 : -1) : strcmp(*x->paths, *y->paths);
 }
 
 static size_t end_of_alike(const alike *all, size_t n, size_t from) {
@@ -228,16 +312,17 @@ static size_t one_name_each(const view *v, alike *all, size_t n) {
 static finder_duplicates *find_same(const view *v, only o, const int32_t *stop, void (*progress)(void *, uint64_t, uint64_t), void *context) {
     same_work w = {.v = v, .only = o, .stop = stop, .progress = progress, .context = context};
     size_t n = 0, bunches = 0, room = v->n * sizeof(alike) + 1;
+    int was = fetching(NEVER);
     w.all = pages(room), w.found = must(calloc(1, sizeof *w.found));
     pthread_mutex_init(&w.lock, NULL);
-    share((v->n + MANY_AT_ONCE - 1) / MANY_AT_ONCE, readers(), look_up_part, &w);
+    share_same(&w, (v->n + MANY_AT_ONCE - 1) / MANY_AT_ONCE, look_up_part);
     for (size_t i = 0; i < v->n && !is_over(&w); i++)
         if (!w.all[i].out) w.all[n++] = w.all[i];
     if (n) qsort(w.all, n, sizeof *w.all, by_size);
     n = one_name_each(v, w.all, keep_alike(w.all, n)), n = keep_alike(w.all, n);
     for (size_t i = 0; i < n; i++) w.to_do += SMALL_PART + w.all[i].size;
     get_on(&w, 0);
-    share(n, readers(), hash_part, &w);
+    share_same(&w, n, hash_part);
     if (!is_over(&w)) {
         uint64_t left = 0;
         if (n) qsort(w.all, n, sizeof *w.all, by_size);
@@ -249,11 +334,11 @@ static finder_duplicates *find_same(const view *v, only o, const int32_t *stop, 
             left += (to - from) * w.all[from].size;
         }
         get_on(&w, w.to_do - w.done - left);
-        share(bunches, readers(), compare_part, &w);
+        share_same(&w, bunches, compare_part);
         free(w.bunches);
         get_on(&w, 0);
     }
-    munmap(w.all, room), pthread_mutex_destroy(&w.lock);
+    munmap(w.all, room), pthread_mutex_destroy(&w.lock), fetching(was);
     if (is_over(&w)) {
         drop(&w.found->in), free(w.found);
         return NULL;

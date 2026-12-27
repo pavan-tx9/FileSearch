@@ -197,6 +197,8 @@ typedef struct {
     size_t count;
     /* In order. */
     const char *const *paths;
+    /* At least this goes free, in bytes, when all but one of them are deleted, whichever stays. */
+    uint64_t room;
 } finder_group;
 
 /* Looks for files that are the same to the last byte, among those `filter` allows. The groups that would free the most room
@@ -207,8 +209,15 @@ typedef struct {
  * called ten times a second at most, from any thread, but never from two at once. `done` never goes back, and is `all` at
  * the end. To stop it at once, call finder_stop with the filter's `stop`, also from in there.
  *
+ * A copy of a file on a Mac is mostly a clone: it takes no room of its own until one of the two is written to. Clones are
+ * the same files here, too, but `room` doesn't count what they share, as deleting one frees nothing. Nor does it count a
+ * file that has other names. macOS tells of clones on its own disks (APFS), and of what is kept by a snapshot of Time
+ * Machine. With some versions of it, what only goes free with the last one of several clones isn't known, and not counted.
+ * On Linux nothing is known of clones (btrfs, XFS), and `room` is as if there were none.
+ *
  * Names of one and the same file (hard links) are no duplicates, and only the first of them is told. Left out are files
- * that change while this goes on, that may not be read, and those a Mac only has in the cloud, which are never fetched.
+ * that change while this goes on, that may not be read, and those a Mac only has in the cloud, which are never fetched:
+ * macOS is told not to on each thread that reads.
  * Empty files are all the same: `min_size` 1 leaves them out. It is about the files that are in the list, so wait for
  * FINDER_READY. NULL if it was stopped, or nothing is loaded. */
 finder_duplicates *finder_find_duplicates(finder *f, const finder_filter *filter,

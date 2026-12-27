@@ -124,6 +124,9 @@ public final class FileSearch: @unchecked Sendable {
             /// Of each file, in bytes.
             public let size: Int
             public let paths: [String]
+            /// At least this goes free, in bytes, when all but one of them are deleted. Clones on a Mac share their room, and
+            /// that isn't counted. On Linux nothing is known of clones.
+            public let room: Int
             public var urls: [URL] { paths.map { URL(fileURLWithPath: $0, isDirectory: false) } }
         }
         /// Those that would free the most room come first.
@@ -333,7 +336,8 @@ public final class FileSearch: @unchecked Sendable {
             let groups = UnsafeBufferPointer(start: first, count: count).map { group in
                 Duplicates.Group(
                     size: Int(clamping: group.size),
-                    paths: UnsafeBufferPointer(start: group.paths, count: group.count).map { String(cString: $0!) })
+                    paths: UnsafeBufferPointer(start: group.paths, count: group.count).map { String(cString: $0!) },
+                    room: Int(clamping: group.room))
             }
             return Duplicates(groups: groups, skipped: Int(clamping: finder_duplicates_skipped(found)))
         } ?? nil

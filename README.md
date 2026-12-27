@@ -62,12 +62,14 @@ let task = Task {
     let found = await search.duplicates(filter: .init(minimumSize: 1_000_000)) { part in
         print("\(Int(part * 100)) %")
     }
-    for group in found?.groups ?? [] { print(group.size, group.paths) }
+    for group in found?.groups ?? [] { print(group.room, group.paths) }
 }
 task.cancel()                                       // ends it at once
 ```
 
 This reads the files, but only when it is called. All that is in them is compared, not just a hash. Nothing is ever deleted. Hard links to one file are no duplicates, a file that changes meanwhile is left out, and what is only in the cloud isn't fetched.
+
+`room` is what goes free at least when all but one of a group are deleted. A copy that was made in Finder is mostly a clone, which shares its room with the first one, and so it isn't counted. Linux has clones on some disks (btrfs, XFS), too, but there FileSearch can't tell, and `room` may be too much.
 
 ## C
 

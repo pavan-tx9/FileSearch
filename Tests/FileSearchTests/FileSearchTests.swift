@@ -165,6 +165,7 @@ final class FileSearchTests: XCTestCase {
         await fulfillment(of: [whole], timeout: 5)
         XCTAssertEqual(found?.groups.map(\.size), [20_000])
         XCTAssertEqual(found?.groups.first?.urls.map(\.lastPathComponent), ["a", "b", "c"])
+        XCTAssertEqual(found?.groups.map(\.room), [40_000])
         XCTAssertEqual(found?.skipped, 0)
         let ones = await search.duplicates(filter: .init(below: root.appendingPathComponent("Invoices")))
         XCTAssertEqual(ones?.groups.first?.paths.count, 300)
