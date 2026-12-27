@@ -3,6 +3,7 @@
 #
 #   Tests/CFinderTests/run.sh           a minute at most
 #   Tests/CFinderTests/run.sh checked   the same with checks of every use of memory, and then of how threads work together
+#   Tests/CFinderTests/run.sh use /     how much memory and processor time it takes with that folder. Only reads, says no names
 set -eu
 cd "$(dirname "$0")/../.."
 out=$(mktemp -d "${TMPDIR:-/tmp}/finder-test.XXXXXX")
@@ -13,6 +14,11 @@ build() {
     shift 2
     ${CC:-cc} -std=gnu11 -Wall -Wextra -Werror -Wno-unused-function -g "$@" -ISources/CFinder/include -ISources/CFinder $file $libs -o "$out/$name"
 }
+if [ "${1:-}" = use ]; then
+    build use 'Tests/CFinderTests/use.c Sources/CFinder/finder.c' -O2
+    HOME=$out "$out/use" "${2:-/}"
+    exit
+fi
 if [ "${1:-}" = checked ]; then
     build embed 'Tests/CFinderTests/embed.c Sources/CFinder/finder.c' -O1 -fsanitize=address,undefined &
     build parts Tests/CFinderTests/parts.c -O1 -fsanitize=address,undefined &
@@ -58,7 +64,7 @@ for first in 0 4 8 12 16 20 24 28; do run parts totals 4 $first & done
 for name in $all; do
     case $name in
     lists*) for what in sizes lists threads; do run "$name" $what & done ;;
-    duplicates*) run "$name" fixed & run "$name" random $((100 / less)) & ;;
+    duplicates*) run "$name" fixed & run "$name" room & run "$name" random $((100 / less)) & ;;
     esac
 done
 wait
