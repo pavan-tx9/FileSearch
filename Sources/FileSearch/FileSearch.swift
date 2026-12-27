@@ -58,25 +58,45 @@ public final class FileSearch: @unchecked Sendable {
         public var maximumSize: Int?
         public var changedSince: Date?
         public var unchangedSince: Date?
+        /// Only what is right in `below`, and nothing further down.
+        public var directly = false
         public init(
             below: URL? = nil, kind: Kind? = nil, minimumSize: Int = 0, maximumSize: Int? = nil, changedSince: Date? = nil,
-            unchangedSince: Date? = nil
+            unchangedSince: Date? = nil, directly: Bool = false
         ) {
             (self.below, self.kind, self.minimumSize, self.maximumSize) = (below, kind, minimumSize, maximumSize)
-            (self.changedSince, self.unchangedSince) = (changedSince, unchangedSince)
+            (self.changedSince, self.unchangedSince, self.directly) = (changedSince, unchangedSince, directly)
         }
+    }
+
+    /// How much is in a folder, with all that is further down in it.
+    public struct Total: Hashable, Sendable {
+        /// The length of all files, in bytes. One with several names (hard links) counts once.
+        public let size: Int
+        public let files: Int
+        /// If not, there is more, or may be: something in there may not be read, is on another disk, or wasn't read yet.
+        public let isComplete: Bool
+        init(_ total: finder_total) {
+            (size, files, isComplete) = (Int(clamping: total.size), Int(clamping: total.files), total.incomplete == 0)
+        }
+    }
+
+    public enum Order: Int32, Sendable {
+        case biggest = 1, newest
     }
 
     public struct Hit: Identifiable, Hashable, Sendable {
         public var id: String { path }
         public let path: String
         public let kind: Kind
-        /// 0 for folders.
+        /// 0 for folders, but in a list all that is in them.
         public let size: Int
         public let modified: Date
         /// Where in `path` the name starts, and what to highlight in it, in bytes of its UTF-8.
         public let nameStart: Int
         public let marks: [Range<Int>]
+        /// Only in a list.
+        public let total: Total?
 
         public var name: String { String(decoding: path.utf8.dropFirst(nameStart), as: UTF8.self) }
         public var url: URL { URL(fileURLWithPath: path, isDirectory: kind == .folder) }
@@ -222,15 +242,40 @@ public final class FileSearch: @unchecked Sendable {
     ///   - filter: What to leave out, whatever is typed.
     ///   - most: No more than this many.
     public func results(_ typed: String, filter: Filter = Filter(), most: Int = 200) async -> Results? {
+        await elsewhere { self.search(typed, filter: filter, most: most, stop: $0) }
+    }
+
+    /// Does this on another thread, and tells it to stop when the task is cancelled.
+    private func elsewhere<T: Sendable>(_ what: @escaping @Sendable (Stop) -> T) async -> T? {
         let stop = Stop()
-        let found: Results = await withTaskCancellationHandler {
-            await withCheckedContinuation { done in
-                queue.async { done.resume(returning: self.search(typed, filter: filter, most: most, stop: stop)) }
-            }
+        let found: T = await withTaskCancellationHandler {
+            await withCheckedContinuation { done in queue.async { done.resume(returning: what(stop)) } }
         } onCancel: {
             stop.stop()
         }
         return Task.isCancelled ? nil : found
+    }
+
+    /// How much is in this folder. `nil` if the task was cancelled or it isn't known: there is no such folder, or the list
+    /// isn't loaded yet. `changed` is called when it is, and whenever it may be another one: ask again.
+    public func total(of folder: URL) async -> Total? {
+        await elsewhere { _ -> Total? in
+            var total = finder_total()
+            return finder_total_of(self.finder, folder.path, &total) ? Total(total) : nil
+        } ?? nil
+    }
+
+    /// All that is right in this folder, the biggest first. The size of a folder is that of all that is in it.
+    public func contents(of folder: URL) async -> Results? {
+        await list(.biggest, filter: Filter(below: folder, directly: true), most: .max)
+    }
+
+    /// The biggest or the most recently changed ones of everything, without anything typed. With a `kind` in the filter it
+    /// is only files or only folders, which are as large as all that is in them. `nil` if the task was cancelled.
+    public func list(_ order: Order, filter: Filter = Filter(), most: Int = 100) async -> Results? {
+        await elsewhere { stop in
+            self.results(filter, stop) { finder_list(self.finder, order.rawValue, &$0, max(most, 0)) }
+        }
     }
 
     /// The same on this thread. It mostly takes well under a millisecond, but up to a few tenths of a second if someone
@@ -240,8 +285,14 @@ public final class FileSearch: @unchecked Sendable {
     }
 
     private func search(_ typed: String, filter: Filter, most: Int, stop: Stop?) -> Results {
+        results(filter, stop) { finder_search(finder, typed, &$0, max(most, 0)) }
+    }
+
+    /// What `find` finds with this filter.
+    private func results(_ filter: Filter, _ stop: Stop?, _ find: (inout finder_filter) -> OpaquePointer?) -> Results {
         defer { withExtendedLifetime(stop) {} }
         var only = finder_filter()
+        only.directly = filter.directly ? 1 : 0
         only.stop = UnsafePointer(stop?.flag)
         only.kind = filter.kind?.rawValue ?? 0
         only.min_size = UInt64(max(filter.minimumSize, 0))
@@ -252,19 +303,21 @@ public final class FileSearch: @unchecked Sendable {
         if let below = filter.below?.path {
             results = below.withCString {
                 only.below = $0
-                return finder_search(finder, typed, &only, max(most, 0))
+                return find(&only)
             }
         } else {
-            results = finder_search(finder, typed, &only, max(most, 0))
+            results = find(&only)
         }
         defer { finder_results_free(results) }
         var count = 0
         let first = finder_results_hits(results, &count)
-        let hits = UnsafeBufferPointer(start: first, count: count).map { hit in
+        let totals = finder_results_totals(results)
+        let hits = UnsafeBufferPointer(start: first, count: count).enumerated().map { n, hit in
             Hit(
                 path: String(cString: hit.path), kind: Kind(rawValue: hit.kind) ?? .other, size: Int(clamping: hit.size),
                 modified: Date(timeIntervalSince1970: TimeInterval(hit.modified)), nameStart: hit.name_start,
-                marks: UnsafeBufferPointer(start: hit.marks, count: hit.mark_count).map { $0.start..<$0.end })
+                marks: UnsafeBufferPointer(start: hit.marks, count: hit.mark_count).map { $0.start..<$0.end },
+                total: totals.map { Total($0[n]) })
         }
         return Results(hits: hits, more: finder_results_more(results))
     }

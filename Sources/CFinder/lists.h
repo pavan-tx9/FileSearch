@@ -12,23 +12,33 @@ typedef struct {
 } ranked;
 typedef MANY(ranked) ranking;
 
-static bool comes_before(ranked a, ranked b) { return a.is != b.is ? a.is > b.is : a.id < b.id; }
-static int by_rank(const void *a, const void *b) { return comes_before(*(const ranked *)a, *(const ranked *)b) ? -1 : 1; }
+/* Those that are alike come as a folder shows them. */
+static bool comes_before(const list *l, ranked a, ranked b) {
+    if (a.is != b.is) return a.is > b.is;
+    int is = by_name(name_of(l, a.id), name_of(l, b.id));
+    return is ? is < 0 : a.id < b.id;
+}
 
-/* Keeps the first `most`, with the last one of them on top of a heap. */
-static void offer(arena *a, ranking *all, size_t most, ranked it) {
-    uint32_t at = all->n;
-    if (all->n < most) {
-        ADD(a, all, it);
-        for (uint32_t up; at && comes_before(all->at[up = (at - 1) / 2], it); at = up) all->at[at] = all->at[up];
-    } else {
-        if (!comes_before(it, all->at[at = 0])) return;
-        for (uint32_t k; (k = 2 * at + 1) < all->n; at = k) {
-            k += k + 1 < all->n && comes_before(all->at[k], all->at[k + 1]);
-            if (!comes_before(it, all->at[k])) break;
-            all->at[at] = all->at[k];
-        }
+/* Puts this into a heap that has the last one on top, from the top on. */
+static void put_down(const list *l, ranked *heap, uint32_t n, ranked it) {
+    uint32_t at = 0;
+    for (uint32_t k; (k = 2 * at + 1) < n; at = k) {
+        k += k + 1 < n && comes_before(l, heap[k], heap[k + 1]);
+        if (!comes_before(l, it, heap[k])) break;
+        heap[at] = heap[k];
     }
+    heap[at] = it;
+}
+
+/* Keeps the first `most`. */
+static void offer(arena *a, const list *l, ranking *all, size_t most, ranked it) {
+    if (all->n >= most) {
+        if (comes_before(l, it, all->at[0])) put_down(l, all->at, all->n, it);
+        return;
+    }
+    uint32_t at = all->n;
+    ADD(a, all, it);
+    for (uint32_t up; at && comes_before(l, all->at[up = (at - 1) / 2], it); at = up) all->at[at] = all->at[up];
     all->at[at] = it;
 }
 
@@ -52,16 +62,13 @@ static finds list_of_first(arena *a, const view *v, const totals *t, int32_t ord
         if (!allows(is_old ? &o : &later, v, id)) continue;
         uint64_t size = l->kinds[id] != FOLDER ? size_of(l, id) : t ? t->size[id + 1] : 0;
         if (size < min_size || (smaller_than && (size >= smaller_than || l->kinds[id] > PLAIN_FILE))) continue;
-        offer(a, &all, most, (ranked){order == FINDER_BIGGEST ? (int64_t)size : modified(l, id), id});
+        offer(a, l, &all, most, (ranked){order == FINDER_BIGGEST ? (int64_t)size : modified(l, id), id});
     }
-    if (all.n) qsort(all.at, all.n, sizeof *all.at, by_rank);
-    finds first = {0};
-    /* Those that are alike come as a folder shows them. */
-    for (uint32_t i = 0, place = 0; i < all.n; i++) {
-        place += i && all.at[i].is != all.at[i - 1].is;
-        ADD(a, &first, (found){place, all.at[i].id});
+    finds first = {TAKE(a, found, all.n), all.n, all.n};
+    for (uint32_t n = all.n; n--;) {
+        first.at[n] = (found){0, all.at[0].id};
+        put_down(l, all.at, n, all.at[n]);
     }
-    show_in_order(a, l, &first);
     return first;
 }
 
