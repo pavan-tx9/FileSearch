@@ -6,9 +6,10 @@
 #ifndef FINDER_SEARCH_H
 #define FINDER_SEARCH_H
 
+#include "totals.h"
 #include "words.h"
 
-/* All that is known about some paths to find them at once. Never changes. */
+/* All that is known about some paths to find them at once. Never changes, but for `totals`, which come once asked for. */
 typedef struct {
     atomic_int users;
     list *list;
@@ -21,13 +22,31 @@ typedef struct {
     uint32_t n;
     /* When the many were looked at. */
     int64_t made;
+    _Atomic(totals *) totals;
+    /* Everything is still being read. */
+    bool is_part;
 } view;
 
 static void let_go_of_view(view *v) {
     if (!v || atomic_fetch_sub(&v->users, 1) > 1) return;
-    let_go_of_list(v->list), let_go_of_table(v->names);
+    let_go_of_list(v->list), let_go_of_table(v->names), let_go_of_totals(atomic_load(&v->totals));
     drop(&v->in);
     free(v);
+}
+
+/* From any thread, the first one of which counts. */
+static const totals *totals_of(view *v) {
+    totals *t = atomic_load(&v->totals), *none = NULL;
+    if (t) return t;
+    t = new_totals(v->list, v->n);
+    if (atomic_compare_exchange_strong(&v->totals, &none, t)) return t;
+    let_go_of_totals(t);
+    return none;
+}
+
+static finder_total total_in(const view *v, const totals *t, uint32_t id) {
+    uint32_t files = t->files[id + 1];
+    return (finder_total){t->size[id + 1], files & ~UNSURE, files & UNSURE || v->is_part};
 }
 
 /* What to leave out, whatever was typed. */
@@ -41,6 +60,8 @@ typedef struct {
     uint64_t smaller_than;
     /* Changed at this moment or later, and before that one, and it is known when it was. 0 if that doesn't matter. */
     int64_t since, before;
+    /* And nothing that is further down than right in `below`. */
+    bool directly;
 } only;
 
 typedef struct {
@@ -190,7 +211,7 @@ static bool allows(const only *o, const view *v, uint32_t id) {
            (!o->smaller_than || (l->kinds[id] == PLAIN_FILE && size_of(l, id) < o->smaller_than)) &&
            (!o->since || (modified(l, id) && modified(l, id) >= o->since)) &&
            (!o->before || (modified(l, id) && modified(l, id) < o->before)) &&
-           (o->below == NONE || is_below(v, id, o->below));
+           (o->directly ? l->spots[id].folder == o->below : o->below == NONE || is_below(v, id, o->below));
 }
 
 /* Where its name is. */

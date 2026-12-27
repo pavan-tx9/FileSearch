@@ -30,11 +30,18 @@ enum { MOST_THINGS = 1 << 28, MOST_BIG = 1 << 25, STEP = 1 << 20 };
 /* Numbers from this one on are places in `big`. */
 #define BIG 0xF0000000u
 
-enum { SPOTS, KINDS, SIZES, TIMES, BIGS, GONE, FIRST, TEXT, FIELDS };
+/* A file that has other names, too, and what tells which ones those are. 0 if it has none any more. */
+typedef struct {
+    _Atomic uint64_t inode;
+    uint32_t id, unused;
+} linked;
+
+enum { SPOTS, KINDS, SIZES, TIMES, BIGS, GONE, FIRST, TEXT, UNREAD, LINKED, FIELDS };
 static const size_t ROOM[FIELDS] = {
     [SPOTS] = sizeof(spot) * MOST_THINGS, [KINDS] = MOST_THINGS,        [SIZES] = 4ull * MOST_THINGS,
     [TIMES] = 4ull * MOST_THINGS,         [BIGS] = 8ull * MOST_BIG,     [GONE] = MOST_THINGS / 8,
-    [FIRST] = 4ull * MOST_THINGS,         [TEXT] = (size_t)UINT32_MAX + 1};
+    [FIRST] = 4ull * MOST_THINGS,         [TEXT] = (size_t)UINT32_MAX + 1, [UNREAD] = MOST_THINGS / 8 + STEP,
+    [LINKED] = sizeof(linked) * MOST_THINGS};
 
 typedef struct {
     atomic_int users;
@@ -48,6 +55,10 @@ typedef struct {
     uint64_t *big;
     /* A bit for each that isn't there any more. */
     _Atomic uint64_t *gone;
+    /* A bit for each folder of which it isn't known what is in it. The first one is for the folder everything is in. */
+    _Atomic uint64_t *unread;
+    linked *linked;
+    _Atomic uint32_t linked_n;
     /* Where each name starts. All have a zero after them. */
     uint32_t *first;
     char *text;
@@ -80,6 +91,7 @@ static list *new_list(void) {
     }
     l->spots = l->fields[SPOTS], l->kinds = l->fields[KINDS], l->sizes = l->fields[SIZES], l->times = l->fields[TIMES];
     l->big = l->fields[BIGS], l->gone = l->fields[GONE], l->first = l->fields[FIRST], l->text = l->fields[TEXT];
+    l->unread = get_ready(l, UNREAD, 8), l->linked = l->fields[LINKED];
     *(uint32_t *)get_ready(l, FIRST, 4) = 0;
     return l;
 }
@@ -106,6 +118,14 @@ static inline str name_of(const list *l, uint32_t id) { return name_number(l, l-
 
 static inline bool is_gone(const list *l, uint32_t id) {
     return atomic_load_explicit(&l->gone[id / 64], memory_order_relaxed) >> (id % 64) & 1;
+}
+static inline bool is_unread(const list *l, uint32_t id) {
+    return atomic_load_explicit(&l->unread[(id + 1) / 64], memory_order_relaxed) >> ((id + 1) % 64) & 1;
+}
+static void set_unread(list *l, uint32_t id, bool is) {
+    uint64_t bit = 1ull << ((id + 1) % 64);
+    if (is) atomic_fetch_or_explicit(&l->unread[(id + 1) / 64], bit, memory_order_relaxed);
+    else atomic_fetch_and_explicit(&l->unread[(id + 1) / 64], ~bit, memory_order_relaxed);
 }
 /* As it is in `facts`. */
 static inline uint64_t noted_size(const list *l, uint32_t id) {
@@ -180,6 +200,8 @@ static uint32_t add_hashed(list *l, uint32_t folder, str name, uint64_t hash, fa
     if (number == NONE) return NONE;
     get_ready(l, SPOTS, (id + 1) * sizeof(spot)), get_ready(l, KINDS, id + 1), get_ready(l, SIZES, (id + 1) * 4ull);
     get_ready(l, TIMES, (id + 1) * 4ull), get_ready(l, GONE, (id / 64 + 1) * 8ull);
+    get_ready(l, UNREAD, ((id + 1ull) / 64 + 1) * 8);
+    if (f.kind == FOLDER) set_unread(l, id, true);
     l->spots[id] = (spot){folder, number};
     l->kinds[id] = (uint8_t)f.kind;
     atomic_store_explicit(&l->sizes[id], as_number(l, f.size), memory_order_relaxed);
@@ -190,6 +212,14 @@ static uint32_t add_hashed(list *l, uint32_t folder, str name, uint64_t hash, fa
 
 static uint32_t add(list *l, uint32_t folder, str name, facts f) {
     return add_hashed(l, folder, name, hash_of(name.at, name.n), f);
+}
+
+/* It has other names, too. Once for each file. */
+static void add_linked(list *l, uint32_t id, uint64_t inode) {
+    uint32_t n = l->linked_n;
+    linked *to = (linked *)get_ready(l, LINKED, (n + 1ull) * sizeof(linked)) + n;
+    to->id = id, atomic_store_explicit(&to->inode, inode, memory_order_relaxed);
+    atomic_store_explicit(&l->linked_n, n + 1, memory_order_release);
 }
 
 /* From now on, it isn't there. */
@@ -208,7 +238,11 @@ static list *without_gone(const list *l) {
         uint32_t folder = l->spots[id].folder;
         now_at[id] = add(new, folder == NONE ? NONE : now_at[folder], name_of(l, id),
                          (facts){l->kinds[id], noted_size(l, id), modified(l, id)});
+        if (l->kinds[id] == FOLDER) set_unread(new, now_at[id], is_unread(l, id));
     }
+    set_unread(new, NONE, is_unread(l, NONE));
+    for (uint32_t i = 0; i < l->linked_n; i++)
+        if (l->linked[i].inode && !is_gone(l, l->linked[i].id)) add_linked(new, now_at[l->linked[i].id], l->linked[i].inode);
     munmap(now_at, n * 4ull + 4);
     return new;
 }

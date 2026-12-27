@@ -1,3 +1,4 @@
+import CFinder
 import Foundation
 import XCTest
 
@@ -99,6 +100,81 @@ final class FileSearchTests: XCTestCase {
         try files.removeItem(at: new)
         // Nobody tells of this one.
         try await wait { search.search("something new").hits.isEmpty }
+    }
+
+    func testFolderSizes() async throws {
+        let search = try made()
+        let early = await search.total(of: root)
+        XCTAssertNil(early)
+        try await ready(search)
+        let invoices = root.appendingPathComponent("Invoices")
+        try files.linkItem(at: invoices.appendingPathComponent("invoice 1.pdf"), to: root.appendingPathComponent("the same"))
+        try Data(count: 50).write(to: invoices.appendingPathComponent("large.bin"))
+        search.touched(root)
+        search.touched(invoices)
+        try await wait { await search.total(of: self.root) == FileSearch.Total(finder_total(size: 355, files: 302, incomplete: 0)) }
+        let inner = await search.total(of: invoices)
+        XCTAssertEqual(inner?.size, 350)
+        XCTAssertEqual(inner?.files, 301)
+        XCTAssertEqual(inner?.isComplete, true)
+        let nothing = await search.total(of: root.appendingPathComponent("not there"))
+        XCTAssertNil(nothing)
+
+        let shown = await search.contents(of: root)
+        XCTAssertEqual(shown?.hits.map(\.name), ["Invoices", "Übersicht für Café.txt", "the same"])
+        XCTAssertEqual(shown?.hits.map(\.size), [350, 5, 1])
+        XCTAssertEqual(shown?.hits.first?.total, inner)
+        XCTAssertNil(search.search("invoices").hits.first?.total)
+    }
+
+    func testLists() async throws {
+        let search = try made()
+        try await ready(search)
+        let old = root.appendingPathComponent("Invoices/invoice 7.pdf")
+        try files.setAttributes([.modificationDate: Date() + 1000], ofItemAtPath: old.path)
+        search.touched(old.deletingLastPathComponent())
+        try await wait { await search.list(.newest, filter: .init(kind: .file), most: 1)?.hits.first?.name == "invoice 7.pdf" }
+        let biggest = await search.list(.biggest, filter: .init(kind: .file), most: 2)
+        XCTAssertEqual(biggest?.hits.map(\.name), ["Übersicht für Café.txt", "invoice 0.pdf"])
+        XCTAssertEqual(biggest?.more, true)
+        let folders = await search.list(.biggest, filter: .init(kind: .folder))
+        XCTAssertEqual(folders?.hits.map(\.name), ["Invoices"])
+        XCTAssertEqual(folders?.hits.first?.size, 300)
+        let small = await search.list(.biggest, filter: .init(kind: .file, maximumSize: 1), most: 1000)
+        XCTAssertEqual(small?.hits.count, 300)
+        let task = Task { () -> FileSearch.Results? in
+            withUnsafeCurrentTask { $0?.cancel() }
+            return await search.list(.biggest)
+        }
+        let none = await task.value
+        XCTAssertNil(none)
+    }
+
+    func testDuplicates() async throws {
+        let copies = root.appendingPathComponent("Copies")
+        try files.createDirectory(at: copies, withIntermediateDirectories: true)
+        for name in ["a", "b", "c"] { try Data(repeating: 7, count: 20_000).write(to: copies.appendingPathComponent(name)) }
+        try Data(repeating: 8, count: 20_000).write(to: copies.appendingPathComponent("d"))
+        let search = try made()
+        let early = await search.duplicates()
+        XCTAssertNil(early)
+        try await ready(search)
+        let whole = expectation(description: "progress comes to its end")
+        whole.assertForOverFulfill = false
+        let found = await search.duplicates(filter: .init(minimumSize: 2)) { if $0 == 1 { whole.fulfill() } }
+        await fulfillment(of: [whole], timeout: 5)
+        XCTAssertEqual(found?.groups.map(\.size), [20_000])
+        XCTAssertEqual(found?.groups.first?.urls.map(\.lastPathComponent), ["a", "b", "c"])
+        XCTAssertEqual(found?.groups.map(\.room), [40_000])
+        XCTAssertEqual(found?.skipped, 0)
+        let ones = await search.duplicates(filter: .init(below: root.appendingPathComponent("Invoices")))
+        XCTAssertEqual(ones?.groups.first?.paths.count, 300)
+        let task = Task { () -> FileSearch.Duplicates? in
+            withUnsafeCurrentTask { $0?.cancel() }
+            return await search.duplicates()
+        }
+        let none = await task.value
+        XCTAssertNil(none)
     }
 
     func testWhatWasOpenedComesFirst() async throws {

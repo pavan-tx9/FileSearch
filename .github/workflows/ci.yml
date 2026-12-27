@@ -25,6 +25,8 @@ jobs:
         run: |
           swift build -c release
           printf 'De\nsafari\nxcode\n\n' | .build/release/try-search
+      - name: Memory and processor time with a real disk
+        run: Tests/CFinderTests/run.sh use /
 
   linux:
     runs-on: ubuntu-24.04

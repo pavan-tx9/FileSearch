@@ -5,7 +5,9 @@
  *
  * This is the only file that has to be compiled. The others are parts of it. */
 #include "follow.h"
+#include "lists.h"
 #include "marks.h"
+#include "same.h"
 #include "save.h"
 
 /* In seconds. */
@@ -25,7 +27,9 @@ enum {
     /* Things that were opened longer ago hardly count. */
     MOST_OPENED = 2000,
     /* So many of what was found last are looked at again, for their sizes. */
-    MOST_SHOWN = 50
+    MOST_SHOWN = 50,
+    /* The same for so many of those that changed last, while someone wants to know how much is in folders. */
+    MOST_WRITTEN = 1000
 };
 
 struct finder {
@@ -50,13 +54,16 @@ struct finder {
     uint32_t left_out, allowed;
     /* What is being read for the first time. */
     list *reading;
-    bool was_read;
+    /* `behind`: so much changed that it only gets in when everything is read again. */
+    bool was_read, behind;
     /* How many search fields are open, and until when it is kept in memory without one. */
     size_t open;
     double until;
     uint64_t typed;
     /* When the app was told of something new. */
     double told;
+    /* Until when changes are looked for as often as while someone types. */
+    double counted;
     /* What was found last, and in which list. */
     const list *shown_of;
     uint32_t shown[MOST_SHOWN], shown_n;
@@ -207,6 +214,9 @@ static void show_as(work *w, int state) {
     int64_t at = (int64_t)clock_now();
     view *old = f->view, *new = old && old->list == w->list ? renewed(old, at, &w->used) : NULL;
     if (!new) new = new_view(w->list, how_many(w->list), at, &w->used);
+    new->is_part = f->reading;
+    /* Someone asked how much is in a folder, and will again. */
+    if (old && atomic_load(&old->totals)) totals_of(new);
     pthread_mutex_lock(&f->lock);
     f->view = new, f->state = state;
     pthread_mutex_unlock(&f->lock);
@@ -361,6 +371,11 @@ static told follow(work *w, const rules *rules) {
         if (find_below(&c.in, c.v, touched.at[i], &id)) ADD(&c.in, &look, id);
     drop(&touched_in);
     look_at_these(&c, shown, shown_n);
+    if (c.v->totals) {
+        /* Nothing tells when these are written to, or only once that is over. */
+        finds last = list_of_first(&c.in, c.v, NULL, FINDER_NEWEST, (only){.below = NONE, .kind = PLAIN_FILE}, MOST_WRITTEN, &(effort){0});
+        for (uint32_t i = 0; i < last.n; i++) look_at_these(&c, &last.at[i].id, 1);
+    }
     bool known = w->seen <= started;
     if (known && !add_noted(&w->notes, c.v, w->seen, &c.in, &look)) look_at_all(c.v, c.disks, w->seen, &c.in, &look);
     for (uint32_t i = 0; i < look.n; i++) look_into(&c, look.at[i]);
@@ -448,6 +463,13 @@ static void find_folders(finder *f) {
     pthread_mutex_unlock(&f->lock);
 }
 
+static bool is_counted(finder *f) {
+    pthread_mutex_lock(&f->lock);
+    bool is = now() < f->counted;
+    pthread_mutex_unlock(&f->lock);
+    return is;
+}
+
 static void look_after(work *w) {
     finder *f = w->f;
     double full_at = -REREAD_UNTOLD;
@@ -478,14 +500,18 @@ static void look_after(work *w) {
         bool newly = w->about.left_out & ~rules.left_out, fine = true;
         bool full = !w->list || newly || age >= REREAD || age < 0;
         told is = full ? NOTHING_NEW : follow(w, &rules);
+        bool behind = is == CANT_TELL;
         if (full || (is == CANT_TELL && started - full_at >= REREAD_UNTOLD)) {
             if (read_again(w, &rules, root)) {
                 full_at = now();
                 save_list(w);
                 /* What changed in the meantime. */
-                follow(w, &rules);
+                behind = follow(w, &rules) == CANT_TELL;
             } else fine = w->list;
         }
+        pthread_mutex_lock(&f->lock);
+        f->behind = behind;
+        pthread_mutex_unlock(&f->lock);
         drop(&rules.in);
         give_back();
         if (!fine) {
@@ -497,7 +523,7 @@ static void look_after(work *w) {
         double wait = fmax(AGAIN, (now() - started) * 20) * (double)(1 << min_of((uint64_t)quiet - 1, 10));
         next then = wait_until(w, started + AGAIN, now() + fmin(wait, is == NEWS ? LONGEST_WITH_NEWS : LONGEST_AGAIN), allowed);
         if (then == NOBODY) break;
-        if (then == STIRRED) quiet = 0;
+        if (then == STIRRED || is_counted(f)) quiet = 0;
     }
     if (w->unsaved && w->about.seen - w->saved >= OLD_ON_DISK) save_list(w);
 }
@@ -637,12 +663,15 @@ void finder_touched(finder *f, const char *folder) {
 struct finder_results {
     size_t n;
     bool more;
+    finder_total *totals;
     finder_hit hits[];
 };
 
-/* All in one piece: the hits, what to highlight, and the paths. */
+/* All in one piece: the hits, how much they are, what to highlight, and the paths. Without a question there is nothing to
+ * highlight, but how much is in folders. */
 static finder_results *results_of(arena *a, const view *v, const question *q, const finds *all, size_t n, bool cut_short,
                                   effort *e) {
+    const totals *t = q ? NULL : totals_of((view *)(uintptr_t)v);
     ranges marks = {0};
     uint32_t *marks_from = TAKE(a, uint32_t, n + 1);
     str *paths = TAKE(a, str, n);
@@ -652,11 +681,13 @@ static finder_results *results_of(arena *a, const view *v, const question *q, co
         if (is_stopped(e)) n = i;
         if (i == n) break;
         marks_from[i] = marks.n, paths[i] = path_of(a, v->list, all->at[i].id), text += paths[i].n + 1;
-        add_marks(a, &marks, v, all->at[i].id, q, e);
+        if (q) add_marks(a, &marks, v, all->at[i].id, q, e);
     }
     marks_from[n] = marks.n;
-    finder_results *r = must(malloc(sizeof *r + n * sizeof(finder_hit) + marks.n * sizeof(finder_range) + text));
-    finder_range *all_marks = (finder_range *)(r->hits + n);
+    finder_results *r = must(malloc(sizeof *r + n * sizeof(finder_hit) + (t ? n * sizeof(finder_total) : 0) +
+                                    marks.n * sizeof(finder_range) + text));
+    r->totals = t ? (finder_total *)(r->hits + n) : NULL;
+    finder_range *all_marks = t ? (finder_range *)(r->totals + n) : (finder_range *)(r->hits + n);
     char *at = (char *)(all_marks + marks.n);
     r->n = n, r->more = all->n > n || cut_short;
     if (marks.n) memcpy(all_marks, marks.at, marks.n * sizeof(finder_range));
@@ -671,6 +702,10 @@ static finder_results *results_of(arena *a, const view *v, const question *q, co
                                   .size = size_of(v->list, id),
                                   .modified = modified(v->list, id),
                                   .kind = v->list->kinds[id] + 1};
+        if (!t) continue;
+        bool folder = v->list->kinds[id] == FOLDER;
+        r->totals[i] = folder ? total_in(v, t, id) : (finder_total){r->hits[i].size, v->list->kinds[id] == PLAIN_FILE, 0};
+        r->hits[i].size = r->totals[i].size;
     }
     return r;
 }
@@ -679,36 +714,69 @@ void finder_stop(int32_t *stop) {
     if (stop) __atomic_store_n(stop, 1, __ATOMIC_RELAXED);
 }
 
+/* What is searched now, and the root. Someone waits for it, so it is loaded if it isn't there, and looked after. */
+static view *in_use(finder *f, str *root) {
+    f->until = now() + f->hold;
+    view *v = f->view;
+    if (v) atomic_fetch_add(&v->users, 1);
+    if (root) *root = f->root;
+    return v;
+}
+
+static void stir(finder *f) { f->stirred = true, pthread_cond_broadcast(&f->wake); }
+
+/* The same for whoever wants to know how much there is. Asking again because of something new must not go on forever. */
+static view *in_use_to_count(finder *f, str *root, bool *behind) {
+    pthread_mutex_lock(&f->lock);
+    view *v = in_use(f, root);
+    if (f->state == FINDER_RESTING || now() - f->told > 1) f->counted = f->until, stir(f);
+    *behind = f->behind;
+    pthread_mutex_unlock(&f->lock);
+    return v;
+}
+
+/* What `filter` leaves out. False if nothing can be left. */
+static bool read_filter(arena *a, const view *v, str root, const finder_filter *filter, only *o) {
+    str below = filter && filter->below && *filter->below ? without_slash(str_of(filter->below)) : root;
+    *o = (only){.kind = -1};
+    if (filter) {
+        o->min_size = filter->min_size, o->smaller_than = filter->smaller_than, o->directly = filter->directly;
+        o->since = filter->changed_since, o->before = filter->unchanged_since;
+        if (filter->kind > 0 && filter->kind <= OTHER + 1) o->kind = filter->kind - 1;
+    }
+    /* There is nothing outside of it but the way there. */
+    if (is_in(root, below) && !same(root, below)) {
+        if (o->directly) return false;
+        below = root;
+    }
+    return find_below(a, v, below, &o->below);
+}
+
+/* The first ones of these are looked at again, for their sizes. */
+static void note_shown(finder *f, const view *v, const finds *all, size_t n) {
+    pthread_mutex_lock(&f->lock);
+    f->shown_of = v->list, f->shown_n = (uint32_t)min_of(n, MOST_SHOWN);
+    for (uint32_t i = 0; i < f->shown_n; i++) f->shown[i] = all->at[i].id;
+    pthread_mutex_unlock(&f->lock);
+}
+
 finder_results *finder_search(finder *f, const char *typed, const finder_filter *filter, size_t most) {
     if (!f) return NULL;
     if (!typed) typed = "";
     uint64_t hash = hash_of(typed, strlen(typed));
+    str root;
     pthread_mutex_lock(&f->lock);
-    f->until = now() + f->hold;
+    view *v = in_use(f, &root);
     /* Searching for the same again because of something new must not lead to the next search. */
-    if (f->state == FINDER_RESTING || f->typed != hash || now() - f->told > 1) {
-        f->typed = hash, f->stirred = true;
-        pthread_cond_broadcast(&f->wake);
-    }
-    view *v = f->view;
-    str root = f->root;
-    if (v) atomic_fetch_add(&v->users, 1);
+    if (f->state == FINDER_RESTING || f->typed != hash || now() - f->told > 1) f->typed = hash, stir(f);
     pthread_mutex_unlock(&f->lock);
 
     arena a = {0};
     finder_results *r = NULL;
     question q;
-    str below = filter && filter->below && *filter->below ? without_slash(str_of(filter->below)) : root;
-    /* There is nothing outside of it but the way there. */
-    if (is_in(root, below)) below = root;
-    only o = {.kind = -1};
-    if (filter) {
-        o.min_size = filter->min_size, o.smaller_than = filter->smaller_than;
-        o.since = filter->changed_since, o.before = filter->unchanged_since;
-        if (filter->kind > 0 && filter->kind <= OTHER + 1) o.kind = filter->kind - 1;
-    }
+    only o;
     effort e = {MOST_EFFORT, filter ? filter->stop : NULL, false};
-    if (v && most && !is_stopped(&e) && read_question(&a, typed, &q) && find_below(&a, v, below, &o.below)) {
+    if (v && most && !is_stopped(&e) && read_question(&a, typed, &q) && read_filter(&a, v, root, filter, &o)) {
         most = min_of(most, UINT32_MAX - 1);
         /* Whoever wants more waits longer. */
         e.left += (int64_t)min_of(most, v->n) * 16;
@@ -716,15 +784,77 @@ finder_results *finder_search(finder *f, const char *typed, const finder_filter 
         show_in_order(&a, v->list, &all);
         effort more = {MOST_EFFORT, e.stop, false};
         r = results_of(&a, v, &q, &all, min_of(all.n, most), e.cut_short, &more);
-        pthread_mutex_lock(&f->lock);
-        f->shown_of = v->list, f->shown_n = (uint32_t)min_of(r->n, MOST_SHOWN);
-        for (uint32_t i = 0; i < f->shown_n; i++) f->shown[i] = all.at[i].id;
-        pthread_mutex_unlock(&f->lock);
+        note_shown(f, v, &all, r->n);
     }
     drop(&a);
     let_go_of_view(v);
     return r ? r : must(calloc(1, sizeof *r));
 }
+
+bool finder_total_of(finder *f, const char *folder, finder_total *total) {
+    if (!f || !folder || *folder != '/') return false;
+    bool behind;
+    view *v = in_use_to_count(f, NULL, &behind);
+    arena a = {0};
+    uint32_t id;
+    bool known = v && find_below(&a, v, without_slash(str_of(folder)), &id);
+    if (known && total) *total = total_in(v, totals_of(v), id), total->incomplete |= behind;
+    drop(&a);
+    let_go_of_view(v);
+    return known;
+}
+
+finder_results *finder_list(finder *f, int32_t order, const finder_filter *filter, size_t most) {
+    if (!f) return NULL;
+    bool behind;
+    str root;
+    view *v = in_use_to_count(f, &root, &behind);
+    arena a = {0};
+    finder_results *r = NULL;
+    only o;
+    effort e = {MOST_EFFORT, filter ? filter->stop : NULL, false};
+    if (v && most && (order == FINDER_BIGGEST || order == FINDER_NEWEST) && read_filter(&a, v, root, filter, &o)) {
+        most = min_of(most, UINT32_MAX - 1);
+        finds all = list_of_first(&a, v, totals_of(v), order, o, most + 1, &e);
+        r = results_of(&a, v, NULL, &all, min_of(all.n, most), false, &e);
+        for (size_t i = 0; i < r->n; i++) r->totals[i].incomplete |= behind && r->hits[i].kind == FINDER_FOLDER;
+        note_shown(f, v, &all, r->n);
+    }
+    drop(&a);
+    let_go_of_view(v);
+    return r ? r : must(calloc(1, sizeof *r));
+}
+
+finder_duplicates *finder_find_duplicates(finder *f, const finder_filter *filter,
+                                          void (*progress)(void *context, uint64_t done, uint64_t all), void *context) {
+    if (!f) return NULL;
+    str root;
+    pthread_mutex_lock(&f->lock);
+    view *v = in_use(f, &root);
+    if (f->state == FINDER_RESTING) stir(f);
+    pthread_mutex_unlock(&f->lock);
+    arena a = {0};
+    only o;
+    finder_duplicates *d = NULL;
+    if (v && !read_filter(&a, v, root, filter, &o)) d = must(calloc(1, sizeof *d));
+    else if (v) d = find_same(v, o, filter ? filter->stop : NULL, progress, context);
+    drop(&a);
+    let_go_of_view(v);
+    return d;
+}
+
+const finder_group *finder_duplicates_groups(const finder_duplicates *d, size_t *count) {
+    if (count) *count = d ? d->groups.n : 0;
+    return d ? d->groups.at : NULL;
+}
+
+uint64_t finder_duplicates_skipped(const finder_duplicates *d) { return d ? d->skipped : 0; }
+
+void finder_duplicates_free(finder_duplicates *d) {
+    if (d) drop(&d->in), free(d);
+}
+
+const finder_total *finder_results_totals(const finder_results *r) { return r && r->n ? r->totals : NULL; }
 
 const finder_hit *finder_results_hits(const finder_results *r, size_t *count) {
     if (count) *count = r ? r->n : 0;

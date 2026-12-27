@@ -100,6 +100,8 @@ typedef struct {
     uint64_t smaller_than;
     /* Changed since then, in seconds since 1970. With `unchanged_since` too, it is what changed between the two. */
     int64_t changed_since;
+    /* Not 0: only what is right in `below`, and nothing further down. */
+    int32_t directly;
 } finder_filter;
 
 /* Nobody needs that search any more. From any thread. */
@@ -120,7 +122,7 @@ typedef struct {
     /* What to highlight in the path. */
     const finder_range *marks;
     size_t mark_count;
-    /* 0 for folders. Of the first 50 it is looked up again after a search, and `changed` is called if it is another one. */
+    /* 0 for folders, but in finder_list. Of the first 50 it is looked up again after a search, and `changed` is called if it is another one. */
     uint64_t size;
     /* In seconds since 1970. */
     int64_t modified;
@@ -139,6 +141,91 @@ const finder_hit *finder_results_hits(const finder_results *r, size_t *count);
 /* Whether there were others, or may be: a search for very much ends before it has looked everywhere. */
 bool finder_results_more(const finder_results *r);
 void finder_results_free(finder_results *r);
+
+/* How much is in a folder, with all that is further down in it.
+ *
+ * It is the length of the files, as it is shown next to each of them, and not the room they take up on the disk, which is
+ * mostly a little more, and less where a disk packs them or leaves out empty stretches. A file with several names (hard
+ * links) counts once in every folder that has any of them. So what is in two folders may be more than what is in the one
+ * around them. Links count as nothing, and what they lead to only where it is. What was left out with `skip` isn't in
+ * there, nor is the trash. */
+typedef struct {
+    /* In bytes. */
+    uint64_t size;
+    uint64_t files;
+    /* Not 0: there is more, or may be. Something in there may not be read, is on another disk, or wasn't read yet. */
+    int32_t incomplete;
+} finder_total;
+
+/* Whether it is known, and then how much is in this folder. Never waits: until the list is loaded nothing is known, and
+ * `changed` is called when there is.
+ *
+ * For a minute after an app last asked (`hold_seconds`), and as long as finder_end wasn't called, it is right within three
+ * seconds of a change on the disk, and `changed` is called. Then it is looked for less and less often, as for a search.
+ * After finder_touched it is right at once.
+ *
+ * Linux doesn't tell when a file is written to in place, only when one is added, renamed or removed. It is noticed for the
+ * thousand files that changed last, which has most of those that someone works on. For any other one, call finder_touched
+ * with the folder it is in, or else it is noticed when everything is read again, after six hours. The same goes for
+ * another disk that is attached inside of a folder. A Mac tells of a file once it is closed.
+ *
+ * With millions of files it takes longer to look for changes, and so that this never takes more than a twentieth of the
+ * time, they are looked for less often. */
+bool finder_total_of(finder *f, const char *folder, finder_total *total);
+
+enum { FINDER_BIGGEST = 1, FINDER_NEWEST = 2 };
+
+/* The biggest or the most recently changed ones of all that `filter` allows, without anything typed, and no more than
+ * `most`. As in finder_search, `kind` says whether that is files or folders, and with neither it is both. Those that are
+ * alike come by name.
+ *
+ * Here folders are as large as all that is in them: in `size` of a hit, in what `min_size` and `smaller_than` leave out,
+ * and in the order. A folder changes when something is added to it, renamed or taken out, but not when that happens
+ * further down. A file with several names is there with each of them.
+ *
+ * For what a file manager shows of a folder: `.below` that folder, `.directly` 1, and SIZE_MAX for `most`. It is kept up to
+ * date in the same way as finder_total_of says, and like a search it never waits. */
+finder_results *finder_list(finder *f, int32_t order, const finder_filter *filter, size_t most);
+/* One for each hit of finder_list, in the same order. A file has itself as its total. NULL for those of finder_search. */
+const finder_total *finder_results_totals(const finder_results *r);
+
+typedef struct finder_duplicates finder_duplicates;
+
+typedef struct {
+    /* Of each one, in bytes. */
+    uint64_t size;
+    size_t count;
+    /* In order. */
+    const char *const *paths;
+    /* At least this goes free, in bytes, when all but one of them are deleted, whichever stays. */
+    uint64_t room;
+} finder_group;
+
+/* Looks for files that are the same to the last byte, among those `filter` allows. The groups that would free the most room
+ * come first.
+ *
+ * Unlike all else here this reads files, all of those that may be the same, and only comes back when it is done: call it
+ * on a thread of its own. It only reads, on several threads, and only while it runs. `progress` may be NULL. It is
+ * called ten times a second at most, from any thread, but never from two at once. `done` never goes back, and is `all` at
+ * the end. To stop it at once, call finder_stop with the filter's `stop`, also from in there.
+ *
+ * A copy of a file on a Mac is mostly a clone: it takes no room of its own until one of the two is written to. Clones are
+ * the same files here, too, but `room` doesn't count what they share, as deleting one frees nothing. Nor does it count a
+ * file that has other names. macOS tells of clones on its own disks (APFS), and of what is kept by a snapshot of Time
+ * Machine. With some versions of it, what only goes free with the last one of several clones isn't known, and not counted.
+ * On Linux nothing is known of clones (btrfs, XFS), and `room` is as if there were none.
+ *
+ * Names of one and the same file (hard links) are no duplicates, and only the first of them is told. Left out are files
+ * that change while this goes on, that may not be read, and those a Mac only has in the cloud, which are never fetched:
+ * macOS is told not to on each thread that reads.
+ * Empty files are all the same: `min_size` 1 leaves them out. It is about the files that are in the list, so wait for
+ * FINDER_READY. NULL if it was stopped, or nothing is loaded. */
+finder_duplicates *finder_find_duplicates(finder *f, const finder_filter *filter,
+                                          void (*progress)(void *context, uint64_t done, uint64_t all), void *context);
+const finder_group *finder_duplicates_groups(const finder_duplicates *d, size_t *count);
+/* How many files were left out for one of those reasons, though others are as large. */
+uint64_t finder_duplicates_skipped(const finder_duplicates *d);
+void finder_duplicates_free(finder_duplicates *d);
 
 enum {
     /* Nothing is in memory. */
