@@ -26,8 +26,8 @@ static const double
     /* Whether folders that couldn't be read are ready now is tried this often. It may take some seconds each time. */
     HELD_UP = 60;
 enum {
-    /* A Mac tells of about so many changes in the time it takes to read one thing again. */
-    CHANGES_FOR_ONE = 10,
+    /* A Mac takes about as long to tell of so many changes as to read one thing again. */
+    CHANGES_FOR_ONE = 3,
     /* Things that were opened longer ago hardly count. */
     MOST_OPENED = 2000,
     /* So many of what was found last are looked at again, for their sizes. */
