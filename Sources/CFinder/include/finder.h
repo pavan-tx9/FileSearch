@@ -86,7 +86,8 @@ enum { FINDER_ANY = 0, FINDER_FOLDER = 1, FINDER_FILE = 2, FINDER_LINK = 3, FIND
 
 /* What to leave out, whatever is typed. All zeros leaves out nothing. */
 typedef struct {
-    /* Only what is somewhere below this folder. */
+    /* Only what is somewhere below this folder. A word that is in the name of this folder, or of one above it, finds nothing
+     * by that. With folders typed before it, as in "src/main", those may be anywhere. */
     const char *below;
     /* At least this many bytes. */
     uint64_t min_size;

@@ -22,7 +22,9 @@ static const double
      * nothing is typed, each time after twice as long, up to so long if something did change and if nothing did. */
     AGAIN = 2, LONGEST_WITH_NEWS = 15, LONGEST_AGAIN = 5 * 60,
     /* When the list on the disk is older than this, it is replaced by the one in memory before that goes. */
-    OLD_ON_DISK = 15 * 60;
+    OLD_ON_DISK = 15 * 60,
+    /* Whether folders that couldn't be read are ready now is tried this often. It may take some seconds each time. */
+    HELD_UP = 60;
 enum {
     /* Things that were opened longer ago hardly count. */
     MOST_OPENED = 2000,
@@ -179,6 +181,10 @@ typedef struct {
     notes notes;
     openings used;
     arena used_in;
+    /* Folders that couldn't be read, but may be later, and when to try again. */
+    MANY(str) held_up;
+    arena held_up_in;
+    double try_at;
     /* The list differs from the one on the disk, which has everything until then. */
     bool unsaved;
     int64_t saved;
@@ -273,7 +279,21 @@ static void save_list(work *w) {
     char path[4096];
     if (!w->f->store || !w->list) return;
     make_store(w->f), in_store(w->f, "list", path);
-    if (save(w->list, path, w->about)) w->unsaved = false, w->saved = w->about.seen;
+    about about = w->about;
+    /* Nobody would know any more which folders are missing in it. */
+    if (w->held_up.n) about.read = 0;
+    if (save(w->list, path, about)) w->unsaved = false, w->saved = w->about.seen;
+}
+
+/* From now on these are tried again. */
+static void hold_up(work *w, const list *l, const uint32_t *ids, uint32_t n, double try_at) {
+    for (uint32_t i = 0; i < n; i++) ADD(&w->held_up_in, &w->held_up, path_of(&w->held_up_in, l, ids[i]));
+    if (n) w->try_at = try_at;
+}
+
+static void hold_none(work *w) {
+    drop(&w->held_up_in);
+    memset(&w->held_up, 0, sizeof w->held_up);
 }
 
 typedef struct {
@@ -324,6 +344,8 @@ static bool read_again(work *w, const rules *rules, uint32_t root) {
     else if (first) old = f->view, f->view = NULL;
     pthread_mutex_unlock(&f->lock);
     if (is_reading) pthread_join(thread, NULL);
+    if (fine) hold_none(w), hold_up(w, l, r.walk.held_up.at, r.walk.held_up.n, now());
+    drop(&r.walk.in);
     if (!fine) {
         let_go_of_view(old), let_go_of_list(l);
         w->list = before;
@@ -352,6 +374,25 @@ static bool find_below(arena *a, const view *v, str path, uint32_t *id) {
 
 typedef enum { NOTHING_NEW, NEWS, CANT_TELL } told;
 
+/* Those that were held up, if they aren't any more. As long as one of them is, the others mostly are, too, and nobody waits
+ * for any of them again. */
+static void look_at_held_up(work *w, catching_up *c, folders *look) {
+    uint32_t id;
+    bool ready = w->held_up.n && now() >= w->try_at;
+    if (ready) {
+        int folder = open(w->held_up.at[0].at, O_RDONLY | O_DIRECTORY | O_CLOEXEC | O_NOFOLLOW);
+        ready = folder >= 0 || !is_held_up(errno);
+        if (folder >= 0) close(folder);
+        if (!ready) w->try_at = now() + HELD_UP;
+    }
+    for (uint32_t i = 0; i < w->held_up.n; i++) {
+        if (!find_below(&c->in, c->v, w->held_up.at[i], &id)) continue;
+        if (ready) ADD(&c->in, look, id);
+        else map_at(&c->met, id, NULL);
+    }
+    if (ready) hold_none(w);
+}
+
 /* Puts in what changed. */
 static told follow(work *w, const rules *rules) {
     finder *f = w->f;
@@ -378,8 +419,10 @@ static told follow(work *w, const rules *rules) {
     }
     bool known = w->seen <= started;
     if (known && !add_noted(&w->notes, c.v, w->seen, &c.in, &look)) look_at_all(c.v, c.disks, w->seen, &c.in, &look);
+    if (known) look_at_held_up(w, &c, &look);
     for (uint32_t i = 0; i < look.n; i++) look_into(&c, look.at[i]);
     known = known && catch_up(&c);
+    hold_up(w, w->list, c.held_up.at, c.held_up.n, now() + HELD_UP);
     bool news = c.news;
     drop(&c.in);
     if (news) {
@@ -559,7 +602,7 @@ static void *run_finder(void *of) {
         memset(&f->touched, 0, sizeof f->touched);
         pthread_mutex_unlock(&f->lock);
         let_go_of_view(old), let_go_of_list(w.list);
-        drop(&w.used_in);
+        drop(&w.used_in), drop(&w.held_up_in);
         give_back();
         pthread_mutex_lock(&f->lock);
     }

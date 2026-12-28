@@ -498,6 +498,8 @@ static uint32_t in_name(const table *t, const word *w, uint32_t name) {
 /* What it costs that a part of a word is in or above a folder, NONE if it isn't. */
 typedef struct {
     map all;
+    /* Everything that is searched is in this folder, so that a word is in its name, or above it, tells nothing. */
+    uint32_t around;
     /* Many follow each other that are in the same one. */
     struct {
         uint64_t key;
@@ -512,8 +514,8 @@ static void forget(known *k) {
     for (int i = 0; i < 8; i++) k->last[i].key = UINT64_MAX;
 }
 
-static known new_known(arena *a) {
-    known k = {.all = {.in = a}};
+static known new_known(arena *a, uint32_t around) {
+    known k = {.all = {.in = a}, .around = around};
     return forget(&k), k;
 }
 
@@ -527,17 +529,19 @@ static bool is_known(known *k, uint64_t key, uint32_t *cost) {
     return *cost = last->cost, true;
 }
 
-/* What it costs that the first so many parts of a word are in the names of this folder and those above it. */
+/* What it costs that the first so many parts of a word are in the names of this folder and those above it. If folders were
+ * typed with it, they may be anywhere on the way. */
 static uint32_t in_above(const view *v, const word *w, uint32_t number, uint32_t parts, uint32_t folder, known *k) {
     if (!parts) return w->from_top && folder != NONE ? NONE : 0;
     bool own = parts > w->above_n;
-    if (folder == NONE || (w->at_end && own)) return NONE;
+    uint32_t end = is_only_name(w) ? k->around : NONE;
+    if (folder == NONE || folder == end || (w->at_end && own)) return NONE;
     const spot *spots = v->list->spots;
     /* With a sign, each has to be right in the one before. Those in between may be thousands. */
     bool apart = w->loosely || own;
     uint64_t key = ((uint64_t)number << 16 | parts) << 32;
     uint32_t from = k->todo.n, up = folder, best = NONE;
-    for (; up != NONE && !is_known(k, key | up, &best); up = spots[up].folder) ADD(k->all.in, &k->todo, up);
+    for (; up != NONE && up != end && !is_known(k, key | up, &best); up = spots[up].folder) ADD(k->all.in, &k->todo, up);
     while (k->todo.n > from) {
         uint32_t it = k->todo.at[--k->todo.n], name, here = NONE, where;
         const table *t = names_of(v, it, &name);
@@ -1530,7 +1534,8 @@ static void folders_of(run *r, const words *all) {
 }
 
 static run found_for(arena *a, const view *v, const question *q, only o, size_t most, effort *e) {
-    run r = {.in = a, .v = v, .effort = e, .only = o, .not_these = q->not_these, .barred = new_known(a), .spare = new_known(a)};
+    run r = {.in = a, .v = v, .effort = e, .only = o, .not_these = q->not_these,
+             .barred = new_known(a, o.below), .spare = new_known(a, o.below)};
     r.top = (top){.in = a, .most = most, .costs = {.in = a}};
     for (uint32_t i = 0; i < q->wanted.n; i++) search_all(&r, q->wanted.at + i);
     return r;

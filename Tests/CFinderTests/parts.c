@@ -1,5 +1,23 @@
 /* Tests the parts of the library from the inside. The arguments are a folder of its own to work in, what to test, and
  * how much and from which seed on of what is random. */
+#include "../../Sources/CFinder/core.h"
+#include <stdarg.h>
+
+/* What a Mac does while it waits for someone to answer: folders with this in their name can't be opened. */
+static _Atomic(const char *) held_up;
+static atomic_int held_up_times;
+static int open_or_not(int in, const char *path, int flags, ...) {
+    const char *name = atomic_load(&held_up), *last = strrchr(path, '/');
+    va_list more;
+    va_start(more, flags);
+    int mode = flags & O_CREAT ? va_arg(more, int) : 0;
+    va_end(more);
+    if (!name || !strstr(last ? last : path, name)) return openat(in, path, flags, mode);
+    atomic_fetch_add(&held_up_times, 1);
+    return errno = EINTR, -1;
+}
+#define open(...) open_or_not(AT_FDCWD, __VA_ARGS__)
+#define openat(...) open_or_not(__VA_ARGS__)
 #include "../../Sources/CFinder/finder.c"
 #include <limits.h>
 
@@ -295,6 +313,25 @@ static void test_used(void) {
     world w = world_of(l);
     FIRST(&w, "budget", "budget-new.xls");
     end_world(&w);
+}
+
+/* In a folder, its own name and those above it say nothing. */
+static void test_around(void) {
+    world w = world_of(list_of("work/tide/notes/tide table.txt|work/tide/notes/list.txt|work/tide/src/main.c|work/tide/tide|work/other.txt"));
+    only in = ANY;
+    arena a = {0};
+    CHECK(find_path(w.view, &(trail){0}, str_of("/work/tide"), &in.below));
+#define FINDS(typed, want) CHECK(are_same(ask_for(&w, typed, in, 100), want))
+    FINDS("'tide", "work/tide/notes/tide table.txt|work/tide/tide");
+    FINDS("'work", "");
+    FINDS("'notes", "work/tide/notes|work/tide/notes/list.txt|work/tide/notes/tide table.txt");
+    FINDS("'notes 'tide", "work/tide/notes/tide table.txt");
+    FINDS("!tide", "work/tide/notes|work/tide/notes/list.txt|work/tide/src|work/tide/src/main.c");
+    /* But a folder that is typed as one may be anywhere. */
+    FINDS("tide/src", "work/tide/src|work/tide/src/main.c");
+    FINDS("^/work/tide/src", "work/tide/src|work/tide/src/main.c");
+#undef FINDS
+    drop(&a), end_world(&w);
 }
 
 static void test_words(void) {
@@ -835,9 +872,61 @@ static void test_follow(uint64_t first, uint64_t rounds) {
         }
         CHECK(w.list->gone_n < 4096);
         end_notes(&w.notes);
-        let_go_of_view(f.view), let_go_of_list(w.list), drop(&w.used_in), drop(&r.in);
+        let_go_of_view(f.view), let_go_of_list(w.list), drop(&w.used_in), drop(&w.held_up_in), drop(&r.in);
         remove_all(root), free(root), free((char *)(uintptr_t)skip.at);
     }
+}
+
+/* What couldn't be read is missing, says so, and is there once it can be. */
+static void test_held_up(void) {
+    char *root = strdup(in_here("held"));
+    const char *names[] = {"held/a", "held/a/slow one", "held/b", "held/b/slow two"};
+    CHECK(!mkdir(root, 0755));
+    for (int i = 0; i < 4; i++) CHECK(!mkdir(in_here(names[i]), 0755));
+    write_file(in_here("held/a/slow one/first.txt"), 10), write_file(in_here("held/b/slow two/second.txt"), 20);
+    finder f = {.root = str_of(root), .hold = 60, .until = now() + 1e6};
+    pthread_mutex_init(&f.lock, NULL), pthread_cond_init(&f.wake, NULL);
+    work w = {.f = &f};
+    rules r = rules_for(f.root, NULL, 0, 0);
+    finder_total t;
+    start_notes(&w.notes);
+#define TOTAL_IS(folder, bytes, part) \
+    (finder_total_of(&f, in_here(folder), &t) && t.size == (bytes) && !t.incomplete == !(part))
+#define FOLLOW_UNTIL(what) \
+    do { \
+        for (int tries = 0; tries < (MAC ? 100 : 1) && !(what); tries++) { \
+            if (tries) nap(.03); \
+            CHECK(follow(&w, &r) != CANT_TELL); \
+        } \
+        CHECK(what); \
+    } while (0)
+    /* When everything is read. */
+    atomic_store(&held_up, "slow");
+    CHECK(read_again(&w, &r, root_now(&f)));
+    CHECK(f.unread == 2 && w.held_up.n == 2 && TOTAL_IS("held", 0, true));
+    /* Only one of them is tried again, and only now and then. */
+    atomic_store(&held_up_times, 0);
+    for (int i = 0; i < 3; i++) CHECK(follow(&w, &r) == NOTHING_NEW);
+    CHECK(held_up_times == 1 && w.held_up.n == 2);
+    atomic_store(&held_up, NULL), w.try_at = 0;
+    FOLLOW_UNTIL(TOTAL_IS("held", 30, false));
+    CHECK(!w.held_up.n);
+    /* When something changed in there. What was known of it stays. */
+    atomic_store(&held_up, "slow two"), atomic_store(&held_up_times, 0);
+    nap(MAC ? 0 : 1.1);
+    write_file(in_here("held/b/slow two/third.txt"), 40);
+    FOLLOW_UNTIL(w.held_up.n == 1);
+    CHECK(TOTAL_IS("held", 30, true) && TOTAL_IS("held/a", 10, false));
+    write_file(in_here("held/b/slow two/fourth.txt"), 50), write_file(in_here("held/a/fifth.txt"), 60);
+    FOLLOW_UNTIL(TOTAL_IS("held/a", 70, false));
+    CHECK(held_up_times == 1 && w.held_up.n == 1);
+    atomic_store(&held_up, NULL), w.try_at = 0;
+    FOLLOW_UNTIL(TOTAL_IS("held", 180, false));
+#undef TOTAL_IS
+#undef FOLLOW_UNTIL
+    end_notes(&w.notes);
+    let_go_of_view(f.view), let_go_of_list(w.list), drop(&w.used_in), drop(&w.held_up_in), drop(&r.in);
+    remove_all(root), free(root);
 }
 
 /* ---- How much is in each folder ---- */
@@ -976,7 +1065,7 @@ static void test_totals(uint64_t first, uint64_t rounds) {
         f.view = new_view(w.list, how_many(w.list), NOON, &(openings){0});
         if (!totals_are_right(&f, root, true)) printf("seed %llu, saved\n", (unsigned long long)seed), exit(1);
         end_notes(&w.notes);
-        let_go_of_view(f.view), let_go_of_list(w.list), drop(&w.used_in), drop(&r.in), drop(&f.touched_in);
+        let_go_of_view(f.view), let_go_of_list(w.list), drop(&w.used_in), drop(&w.held_up_in), drop(&r.in), drop(&f.touched_in);
         remove_all(root), unlink(path), free(path), free(root);
     }
 }
@@ -1083,7 +1172,7 @@ static void test_damage(uint64_t first, uint64_t rounds) {
 int main(int n, char **a) {
     CHECK(n > 2 && realpath(a[1], here));
     uint64_t rounds = n > 3 ? strtoull(a[3], NULL, 10) : 0, first = n > 4 ? strtoull(a[4], NULL, 10) : 0;
-    if (!strcmp(a[2], "fixed")) test_likely(), test_mac(), test_meant(), test_used(), test_words(), test_letters(), test_marks(), test_limits();
+    if (!strcmp(a[2], "fixed")) test_likely(), test_mac(), test_meant(), test_used(), test_words(), test_letters(), test_marks(), test_around(), test_held_up(), test_limits();
     else if (!strcmp(a[2], "random")) test_random(first, rounds);
     else if (!strcmp(a[2], "follow")) test_follow(first, rounds);
     else if (!strcmp(a[2], "damage")) test_damage(first, rounds);

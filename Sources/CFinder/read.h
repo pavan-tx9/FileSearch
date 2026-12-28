@@ -223,6 +223,10 @@ static void look_at(reader *r, const char *name) {
                is.st_ino, is.st_nlink, is.st_ctime);
 }
 
+/* Whether it may work later: while macOS waits for someone to answer whether an app may look into a folder, it ends each
+ * attempt after some seconds. That says nothing about what is in there. */
+static bool is_held_up(int error) { return error == EINTR || error == EMFILE || error == ENFILE; }
+
 /* The next few in a folder: 1, or 0 if there are no more, or -1 if the disk gave up. */
 #ifdef __APPLE__
 /* As in <sys/vnode.h>. */
@@ -234,10 +238,12 @@ static int next_few(reader *r) {
         /* Some disks from elsewhere can't do it the other way. */
         drop(&r->in);
         memset(&r->are, 0, sizeof r->are);
-        for (struct dirent *e; r->are.n < 1000 && (e = readdir(r->slowly));) {
+        struct dirent *e = NULL;
+        while (r->are.n < 1000 && (errno = 0, e = readdir(r->slowly))) {
             size_t n = strlen(e->d_name) + 1;
             look_at(r, memcpy(take(&r->in, n), e->d_name, n));
         }
+        r->missed = r->missed || (!e && errno);
         if (r->are.n) return 1;
         closedir(r->slowly);
         r->slowly = NULL;
@@ -358,6 +364,9 @@ typedef struct {
     to_read *todo;
     size_t n, room;
     int busy, waiting;
+    /* Folders that couldn't be read now, but maybe later. */
+    MANY(uint32_t) held_up;
+    arena in;
     atomic_int open, most_open;
     _Atomic uint64_t unread;
     atomic_bool stop;
@@ -415,6 +424,14 @@ static void take_all(void *with, reader *r) {
     pthread_mutex_unlock(&w->lock);
 }
 
+static void not_read(walk *w, uint32_t id, bool held_up) {
+    atomic_fetch_add(&w->unread, 1);
+    if (!held_up) return;
+    pthread_mutex_lock(&w->lock);
+    ADD(&w->in, &w->held_up, id);
+    pthread_mutex_unlock(&w->lock);
+}
+
 static opened_folder *open_folder(walk *w, to_read t) {
     list *l = w->list;
     bool is_root = !t.in;
@@ -429,14 +446,16 @@ static opened_folder *open_folder(walk *w, to_read t) {
     f->watched = is_root || (t.in->watched && is_watched(w->rules, f->path));
     /* The root may be a link, anything below it may not. */
     int flags = O_RDONLY | O_DIRECTORY | O_CLOEXEC | (is_root ? 0 : O_NOFOLLOW);
+    int error = 0;
     for (int tries = 0; tries < 200 && !atomic_load(&w->stop); tries++) {
         f->file = !is_root && t.in->file >= 0 ? openat(t.in->file, name.at, flags) : open(path, flags);
-        if (f->file >= 0 || (errno != EMFILE && errno != ENFILE)) break;
+        error = errno;
+        if (f->file >= 0 || (error != EMFILE && error != ENFILE)) break;
         /* With no more files to open, others are about to close theirs. */
         nap(.005);
     }
     if (f->file < 0) {
-        atomic_fetch_add(&w->unread, 1);
+        not_read(w, t.id, is_held_up(error));
         free(f);
         return NULL;
     }
@@ -466,7 +485,7 @@ static void *walk_on(void *of) {
             /* With too many open, those in it are opened by their whole path. */
             bool close_soon = atomic_load(&w->open) > w->most_open;
             if (close_soon) f->file = -1;
-            if (!read_folder(&r, take_all, &(walk_folder){w, f, t.id})) atomic_fetch_add(&w->unread, 1);
+            if (!read_folder(&r, take_all, &(walk_folder){w, f, t.id})) not_read(w, t.id, true);
             else if (!r.missed) set_unread(w->list, t.id, false);
             if (close_soon) close(r.folder), atomic_fetch_sub(&w->open, 1);
             close_folder(w, f);

@@ -226,8 +226,8 @@ typedef struct {
     MANY(entry) are;
     str path;
     uint32_t id;
-    /* Whether it could be looked into, and whether something in there isn't told of. */
-    bool fine, unread;
+    /* Whether it could be looked into, or may be later, and whether something in there isn't told of. */
+    bool fine, held_up, unread;
 } listing;
 
 typedef struct {
@@ -265,11 +265,12 @@ static void list_some(void *of, size_t part) {
         if (folder < 0) {
             /* What is in there isn't for this app any more. */
             to->fine = to->unread = errno == EACCES || errno == EPERM;
+            to->held_up = is_held_up(errno);
             continue;
         }
         if (!fstat(folder, &is) && is_on(&w->disks, is.st_dev)) {
             begin_reading(&r, folder);
-            to->fine = read_folder(&r, keep_entries, to), to->unread = r.missed;
+            to->fine = read_folder(&r, keep_entries, to), to->held_up = !to->fine, to->unread = r.missed;
         }
         close(folder);
     }
@@ -284,6 +285,8 @@ typedef struct {
     /* What is in the list is from then. */
     int64_t since;
     folders look;
+    /* Those that have to be looked at another time. */
+    folders held_up;
     /* Those that were listed or will be. */
     map met;
     /* Where in the list's `linked` each one is, and those in there that are new or other than before. */
@@ -399,7 +402,13 @@ static void compare(catching_up *c, listing *now, const map *by_hash, bool *met,
 static void put_in_list(catching_up *c, listing *now, const folders *later) {
     list *l = c->v->list;
     /* Something above it is gone. */
-    if (!now->fine || (now->id != NONE && is_gone(l, now->id))) return;
+    if (now->id != NONE && is_gone(l, now->id)) return;
+    if (now->held_up) {
+        /* What was in it stays until it is known better. */
+        ADD(&c->in, &c->held_up, now->id);
+        if (!is_unread(l, now->id)) set_unread(l, now->id, true), c->news = true;
+    }
+    if (!now->fine) return;
     map by_hash = {.in = &now->in};
     bool *met = ZEROS(&now->in, bool, now->are.n + 1), watched = is_watched(c->rules, now->path);
     for (uint32_t i = 0; i < now->are.n; i++) {
