@@ -227,16 +227,24 @@ static bool write_all(int file, const void *from, size_t n) {
     return true;
 }
 
-/* A new file that nobody else can read, which takes the place of the old one when it is done. */
+/* A new file that nobody else can read, which takes the place of the old one when it is done. -1 also if another finder is
+ * just writing one: its list is as good. */
 static int half_of(const char *path, char half[], size_t room) {
     if (snprintf(half, room, "%s.new", path) >= (int)room) return -1;
-    unlink(half);
-    return open(half, O_WRONLY | O_CREAT | O_EXCL | O_CLOEXEC | O_NOFOLLOW, 0600);
+    int file = open(half, O_WRONLY | O_CREAT | O_CLOEXEC | O_NOFOLLOW, 0600);
+    if (file < 0) return -1;
+    struct stat mine, there;
+    /* The other one may have finished in between, and then this is the file that everybody loads. */
+    bool is_ours = !(flock(file, LOCK_EX | LOCK_NB) && errno == EWOULDBLOCK) && !fstat(file, &mine) && !lstat(half, &there) &&
+                   mine.st_dev == there.st_dev && mine.st_ino == there.st_ino && !fchmod(file, 0600) && !ftruncate(file, 0);
+    if (!is_ours) close(file);
+    return is_ours ? file : -1;
 }
+/* It is ours until it is closed. */
 static bool finish(int file, const char *path, const char *half, bool fine) {
-    fine = !close(file) && fine && !rename(half, path);
+    fine = fine && !rename(half, path);
     if (!fine) unlink(half);
-    return fine;
+    return !close(file) && fine;
 }
 
 static bool save(list *l, const char *path, about about) {

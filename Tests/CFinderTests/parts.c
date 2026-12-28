@@ -930,6 +930,12 @@ static void test_held_up(void) {
 }
 
 /* What the user hasn't allowed yet isn't in there. Once it is, only that is read. */
+/* What an app learns if it asks as soon as it is told. */
+static void ask_what_is_left_out(void *of) {
+    finder_status is;
+    finder_get_status(((finder **)of)[0], &is);
+    *((uint32_t **)of)[1] = is.left_out;
+}
 static void test_allowed(void) {
     if (!MAC) return;
     char *root = strdup(in_here("home")), *was = strdup(getenv("HOME")), *store = strdup(in_here("store"));
@@ -941,6 +947,9 @@ static void test_allowed(void) {
     setenv("HOME", root, 1);
     finder f = {.root = str_of(root), .store = store, .hold = 60, .until = now() + 1e6};
     pthread_mutex_init(&f.lock, NULL), pthread_cond_init(&f.wake, NULL);
+    uint32_t heard;
+    void *asks[] = {&f, &heard};
+    f.changed = ask_what_is_left_out, f.context = asks;
     finder_total t;
     uint32_t top = root_now(&f);
 #define TOTAL_IS(folder, bytes, part) \
@@ -957,7 +966,10 @@ static void test_allowed(void) {
             if (!step) load_list(&w, top, &r);
             CHECK(!!w.list == (i || step));
             if (!w.list) CHECK(read_again(&w, &r, top));
+            uint32_t before = f.left_out;
+            heard = NONE;
             told is = follow(&w, &r);
+            CHECK(heard == r.left_out || (before == r.left_out && heard == NONE));
             CHECK(is != CANT_TELL && (!step || !(later[i] & ~first[i] & 3) || is == NEWS));
             CHECK(f.left_out == r.left_out && w.about.left_out == r.left_out);
             CHECK(TOTAL_IS("home/Desktop", may & FINDER_DESKTOP ? 1 : 0, !(may & FINDER_DESKTOP)));
@@ -1155,8 +1167,22 @@ static void test_forged(void) {
     let_go_of_list(none), unlink(path), free(path);
 }
 
+/* While another finder writes one, neither gets in the way of the other. One that was killed doesn't count. */
+static void test_two_savers(void) {
+    char *path = strdup(in_here("both")), half[4096];
+    about is, was = {.options = 4};
+    list *l = new_list(), *got;
+    add(l, NONE, str_of("home"), (facts){FOLDER, 0, 0});
+    int other = half_of(path, half, sizeof half);
+    CHECK(other >= 0 && write_all(other, "half", 4));
+    CHECK(!save(l, path, was) && !access(half, F_OK) && access(path, F_OK));
+    CHECK(!close(other) && save(l, path, was) && access(half, F_OK));
+    CHECK((got = load(path, 4, str_of("/"), &is)));
+    let_go_of_list(got), let_go_of_list(l), unlink(path), free(path);
+}
+
 static void test_damage(uint64_t first, uint64_t rounds) {
-    test_forged();
+    test_forged(), test_two_savers();
     char *path = strdup(in_here("list"));
     for (uint64_t seed = first; seed < first + rounds; seed++) {
         seed_with(seed);

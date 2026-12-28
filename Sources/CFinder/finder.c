@@ -274,7 +274,7 @@ static void forget_left_out(work *w, const rules *rules) {
         }
     }
     drop(&a);
-    w->about.left_out |= gone;
+    w->about.left_out |= gone, w->unsaved |= !!gone;
 }
 
 static void load_list(work *w, uint32_t root, const rules *rules) {
@@ -452,21 +452,24 @@ static told follow(work *w, const rules *rules) {
     hold_up(w, w->list, c.held_up.at, c.held_up.n, now() + HELD_UP);
     bool news = c.news;
     drop(&c.in);
+    if (known) {
+        w->seen = started, w->about.seen = (int64_t)started, w->about.left_out &= rules->left_out;
+        w->unsaved |= !!newly;
+        /* Before the app is told, as it may ask right then. */
+        pthread_mutex_lock(&f->lock);
+        f->left_out = w->about.left_out;
+        pthread_mutex_unlock(&f->lock);
+    }
     if (news) {
         list *l = w->list;
         w->unsaved = true;
         /* What is crossed out still has to be gone through. */
         if (how_many(l) > 4096 && living(l) < how_many(l) / 4 * 3) use_list(w, without_gone(l));
         show(w);
+    } else if (known && newly) {
+        tell(f);
     }
     if (!known) return CANT_TELL;
-    w->seen = started, w->about.seen = (int64_t)started, w->about.left_out &= rules->left_out;
-    if (newly) {
-        w->unsaved = true;
-        pthread_mutex_lock(&f->lock);
-        f->left_out = w->about.left_out;
-        pthread_mutex_unlock(&f->lock);
-    }
     return news ? NEWS : NOTHING_NEW;
 }
 
