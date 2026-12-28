@@ -108,6 +108,13 @@ static bool is_watched(const rules *r, str folder) {
     return false;
 }
 
+/* The bit of the one of ASKED that has this name, or 0. */
+static uint32_t which_asked(str name) {
+    for (int i = 0; ASKED[i]; i++)
+        if (same_letters(name, ASKED[i])) return 1u << i;
+    return 0;
+}
+
 static bool may_open(const rules *r, str path) {
     if (!MAC || r->may_everywhere || is_in(r->root, path)) return true;
     /* A Mac's disk doesn't care about capitals. */
@@ -120,9 +127,7 @@ static bool may_open(const rules *r, str path) {
     str inner = {path.at + start, path.n - start};
     for (const char *const *p = PRIVATE; *p; p++)
         if (same_letters(inner, *p)) return false;
-    for (int i = 0; ASKED[i]; i++)
-        if (r->left_out & 1u << i && same_letters(inner, ASKED[i])) return false;
-    return true;
+    return !(r->left_out & which_asked(inner));
 }
 
 /* Whether nobody looks into this folder, or it isn't one of those that are searched. */

@@ -929,6 +929,57 @@ static void test_held_up(void) {
     remove_all(root), free(root);
 }
 
+/* What the user hasn't allowed yet isn't in there. Once it is, only that is read. */
+static void test_allowed(void) {
+    if (!MAC) return;
+    char *root = strdup(in_here("home")), *was = strdup(getenv("HOME")), *store = strdup(in_here("store"));
+    const char *names[] = {"home/Desktop", "home/Documents", "home/Documents/Work", "home/Documents/Work/Documents", "home/Other", "home/Other/Documents"};
+    CHECK(!mkdir(root, 0755));
+    for (int i = 0; i < 6; i++) CHECK(!mkdir(in_here(names[i]), 0755));
+    write_file(in_here("home/Desktop/a"), 1), write_file(in_here("home/Documents/b"), 2), write_file(in_here("home/Documents/Work/c"), 4);
+    write_file(in_here("home/Documents/Work/Documents/d"), 8), write_file(in_here("home/Other/Documents/e"), 16);
+    setenv("HOME", root, 1);
+    finder f = {.root = str_of(root), .store = store, .hold = 60, .until = now() + 1e6};
+    pthread_mutex_init(&f.lock, NULL), pthread_cond_init(&f.wake, NULL);
+    finder_total t;
+    uint32_t top = root_now(&f);
+#define TOTAL_IS(folder, bytes, part) \
+    (finder_total_of(&f, in_here(folder), &t) && t.size == (bytes) && !t.incomplete == !(part))
+    /* Each time as when the app is opened again, with other folders allowed than the last time. */
+    const uint32_t first[] = {0, FINDER_DOCUMENTS, 0, FINDER_DESKTOP, 7}, later[] = {FINDER_DOCUMENTS, 7, FINDER_DOWNLOADS, 7, 7};
+    for (int i = 0; i < 5; i++) {
+        work w = {.f = &f};
+        start_notes(&w.notes);
+        for (int step = 0; step < 2; step++) {
+            uint32_t may = step ? later[i] : first[i];
+            rules r = rules_for(f.root, NULL, 0, may);
+            CHECK(r.left_out == (7u & ~may));
+            if (!step) load_list(&w, top, &r);
+            CHECK(!!w.list == (i || step));
+            if (!w.list) CHECK(read_again(&w, &r, top));
+            told is = follow(&w, &r);
+            CHECK(is != CANT_TELL && (!step || !(later[i] & ~first[i] & 3) || is == NEWS));
+            CHECK(f.left_out == r.left_out && w.about.left_out == r.left_out);
+            CHECK(TOTAL_IS("home/Desktop", may & FINDER_DESKTOP ? 1 : 0, !(may & FINDER_DESKTOP)));
+            CHECK(TOTAL_IS("home/Documents", may & FINDER_DOCUMENTS ? 14 : 0, !(may & FINDER_DOCUMENTS)));
+            CHECK(TOTAL_IS("home/Other", 16, false));
+            finder_results *found = finder_search(&f, "Work", NULL, 9);
+            size_t n;
+            finder_results_hits(found, &n), finder_results_free(found);
+            CHECK(!n == !(may & FINDER_DOCUMENTS));
+            drop(&r.in);
+        }
+        CHECK(w.unsaved || i == 4);
+        save_list(&w), end_notes(&w.notes);
+        view *old = f.view;
+        f.view = NULL;
+        let_go_of_view(old), let_go_of_list(w.list), drop(&w.used_in), drop(&w.held_up_in);
+    }
+#undef TOTAL_IS
+    setenv("HOME", was, 1);
+    remove_all(store), remove_all(root), free(store), free(was), free(root);
+}
+
 /* ---- How much is in each folder ---- */
 
 /* What is plainly on the disk. Each folder is gone through on its own, with the files that were met in it. */
@@ -1172,7 +1223,7 @@ static void test_damage(uint64_t first, uint64_t rounds) {
 int main(int n, char **a) {
     CHECK(n > 2 && realpath(a[1], here));
     uint64_t rounds = n > 3 ? strtoull(a[3], NULL, 10) : 0, first = n > 4 ? strtoull(a[4], NULL, 10) : 0;
-    if (!strcmp(a[2], "fixed")) test_likely(), test_mac(), test_meant(), test_used(), test_words(), test_letters(), test_marks(), test_around(), test_held_up(), test_limits();
+    if (!strcmp(a[2], "fixed")) test_likely(), test_mac(), test_meant(), test_used(), test_words(), test_letters(), test_marks(), test_around(), test_held_up(), test_allowed(), test_limits();
     else if (!strcmp(a[2], "random")) test_random(first, rounds);
     else if (!strcmp(a[2], "follow")) test_follow(first, rounds);
     else if (!strcmp(a[2], "damage")) test_damage(first, rounds);

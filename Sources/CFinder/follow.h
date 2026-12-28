@@ -287,19 +287,22 @@ typedef struct {
     folders look;
     /* Those that have to be looked at another time. */
     folders held_up;
-    /* Those that were listed or will be. */
+    /* Those that were listed or will be, and in which round. */
     map met;
     /* Where in the list's `linked` each one is, and those in there that are new or other than before. */
     map linked;
     folders with_names;
-    uint32_t asked;
+    uint32_t asked, round;
+    /* What is read for the first time may be as much as there is. */
+    bool any_number;
     /* Whether anything changed, or there is no more room. */
     bool news, full;
 } catching_up;
 
 static void look_into(catching_up *c, uint32_t folder) {
     bool is_new;
-    map_at(&c->met, folder, &is_new);
+    uint32_t *round = map_at(&c->met, folder, &is_new);
+    if (is_new) *round = c->round + 1;
     if (is_new) ADD(&c->in, &c->look, folder);
 }
 
@@ -448,15 +451,18 @@ static bool catch_up(catching_up *c) {
     while (c->look.n && !c->full) {
         folders some = c->look;
         memset(&c->look, 0, sizeof c->look);
-        if ((c->asked += some.n) > MOST_CHANGED) return false;
+        if ((c->asked += some.n) > MOST_CHANGED && !c->any_number) return false;
+        c->round++;
         listing_work w = {.rules = c->rules, .list = l, .disks = c->disks, .since = c->since, .n = some.n};
         w.all = ZEROS(&c->in, listing, some.n);
         for (uint32_t i = 0; i < some.n; i++) w.all[i].id = some.at[i];
         share(min_of(some.n, LOOKERS), LOOKERS, list_some, &w);
         /* What came later is in no order. Of that, only what is in one of these matters. */
         folders later = {0};
-        for (uint32_t id = c->v->from, n = how_many(l); id < n; id++)
-            if (map_find(&c->met, l->spots[id].folder)) ADD(&c->in, &later, id);
+        for (uint32_t id = c->v->from, n = how_many(l); id < n; id++) {
+            const uint32_t *round = map_find(&c->met, l->spots[id].folder);
+            if (round && *round == c->round) ADD(&c->in, &later, id);
+        }
         for (uint32_t i = 0; i < some.n; i++) put_in_list(c, w.all + i, &later), drop(&w.all[i].in);
         /* All that is in something that is gone. A folder comes before that. */
         for (uint32_t id = c->v->from, n = how_many(l); id < n; id++) {

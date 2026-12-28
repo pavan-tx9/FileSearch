@@ -255,18 +255,40 @@ static void set_state(finder *f, int state) {
     if (other) tell(f);
 }
 
-/* Not if there is something in it that this app may not see any more. */
-static void load_list(work *w, uint32_t root, uint32_t left_out) {
+/* Without what is in those of ASKED that this app may not see now. It is read again once someone allows them. */
+static void forget_left_out(work *w, const rules *rules) {
+    uint32_t gone = rules->left_out & ~w->about.left_out;
+    list *l = w->list;
+    arena a = {0};
+    folders closed = {0};
+    /* A folder comes before what is in it. */
+    for (uint32_t id = 0, n = gone ? how_many(l) : 0; id < n; id++) {
+        uint32_t folder = l->spots[id].folder;
+        bool is_inside = folder != NONE && is_gone(l, folder);
+        for (uint32_t i = 0; i < closed.n && !is_inside; i++) is_inside = folder == closed.at[i];
+        if (is_inside) {
+            cross_out(l, id);
+        } else if (l->kinds[id] == FOLDER && which_asked(name_of(l, id)) & gone && same(path_of(&a, l, folder), rules->home)) {
+            set_unread(l, id, true);
+            ADD(&a, &closed, id);
+        }
+    }
+    drop(&a);
+    w->about.left_out |= gone;
+}
+
+static void load_list(work *w, uint32_t root, const rules *rules) {
     finder *f = w->f;
     char path[4096];
     if (!f->store) return;
     in_store(f, "list", path);
     if (!(w->list = load(path, options_of(f), f->root, &w->about))) return;
-    if (w->about.root != root || left_out & ~w->about.left_out) {
+    if (w->about.root != root) {
         let_go_of_list(w->list);
         w->list = NULL;
         return;
     }
+    forget_left_out(w, rules);
     w->saved = w->about.seen, w->seen = (double)w->about.seen;
     pthread_mutex_lock(&f->lock);
     f->unread = w->about.unread, f->left_out = w->about.left_out;
@@ -411,6 +433,11 @@ static told follow(work *w, const rules *rules) {
     for (uint32_t i = 0; i < touched.n; i++)
         if (find_below(&c.in, c.v, touched.at[i], &id)) ADD(&c.in, &look, id);
     drop(&touched_in);
+    /* Those that nobody was asked about before. */
+    uint32_t newly = w->about.left_out & ~rules->left_out;
+    c.any_number = newly;
+    for (int i = 0; ASKED[i]; i++)
+        if (newly & 1u << i && find_below(&c.in, c.v, joined(&c.in, rules->home, ASKED[i]), &id)) ADD(&c.in, &look, id);
     look_at_these(&c, shown, shown_n);
     if (c.v->totals) {
         /* Nothing tells when these are written to, or only once that is over. */
@@ -433,7 +460,13 @@ static told follow(work *w, const rules *rules) {
         show(w);
     }
     if (!known) return CANT_TELL;
-    w->seen = started, w->about.seen = (int64_t)started;
+    w->seen = started, w->about.seen = (int64_t)started, w->about.left_out &= rules->left_out;
+    if (newly) {
+        w->unsaved = true;
+        pthread_mutex_lock(&f->lock);
+        f->left_out = w->about.left_out;
+        pthread_mutex_unlock(&f->lock);
+    }
     return news ? NEWS : NOTHING_NEW;
 }
 
@@ -522,7 +555,7 @@ static void look_after(work *w) {
     pthread_mutex_unlock(&f->lock);
     if (root) {
         rules rules = rules_for(f->root, f->skip, f->skips, allowed);
-        load_list(w, root, rules.left_out);
+        load_list(w, root, &rules);
         drop(&rules.in);
     }
     for (int quiet = 1;; quiet++) {
@@ -539,9 +572,7 @@ static void look_after(work *w) {
         pthread_mutex_unlock(&f->lock);
         rules rules = rules_for(f->root, f->skip, f->skips, allowed);
         double started = now(), age = clock_now() - (double)w->about.read;
-        /* There is one that nobody was asked about before. */
-        bool newly = w->about.left_out & ~rules.left_out, fine = true;
-        bool full = !w->list || newly || age >= REREAD || age < 0;
+        bool full = !w->list || age >= REREAD || age < 0, fine = true;
         told is = full ? NOTHING_NEW : follow(w, &rules);
         bool behind = is == CANT_TELL;
         if (full || (is == CANT_TELL && started - full_at >= REREAD_UNTOLD)) {

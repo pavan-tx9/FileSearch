@@ -73,7 +73,8 @@ void finder_free(finder *f);
 void finder_begin(finder *f);
 void finder_end(finder *f);
 
-/* The user was asked about these folders and said yes. They are read, too. */
+/* The user was asked about these folders and said yes. They are read, too, and nothing else is read again for that. The
+ * saved list serves whatever is allowed: what is in a folder that isn't, the next time, is forgotten. */
 void finder_allow(finder *f, uint32_t folders);
 
 /* The user opened this. What is used is put first. */
