@@ -26,6 +26,8 @@ static const double
     /* Whether folders that couldn't be read are ready now is tried this often. It may take some seconds each time. */
     HELD_UP = 60;
 enum {
+    /* A Mac tells of about so many changes in the time it takes to read one thing again. */
+    CHANGES_FOR_ONE = 10,
     /* Things that were opened longer ago hardly count. */
     MOST_OPENED = 2000,
     /* So many of what was found last are looked at again, for their sizes. */
@@ -576,7 +578,9 @@ static void look_after(work *w) {
         load_list(w, root, &rules);
         drop(&rules.in);
     }
-    start_notes(&w->notes, f->root.at, is_old(w) ? (moment){0} : w->about.noted);
+    /* If everything is read again anyway, or that is less work, nobody asks for what was noted before. */
+    if (is_old(w)) start_notes(&w->notes, f->root.at, (moment){0}, 0);
+    else start_notes(&w->notes, f->root.at, w->about.noted, CHANGES_FOR_ONE * (uint64_t)how_many(w->list));
     for (int quiet = 1;; quiet++) {
         if ((root = root_now(f)) != w->about.root) {
             /* It was taken away, or something else is there now. */

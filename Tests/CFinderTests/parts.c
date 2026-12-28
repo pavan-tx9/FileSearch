@@ -833,7 +833,7 @@ static void test_follow(uint64_t first, uint64_t rounds) {
         str skip = str_of(strdup(in_here("world/src")));
         rules r = rules_for(f.root, &skip, 1, 0);
         change_something(root);
-        start_notes(&w.notes, root, (moment){0});
+        start_notes(&w.notes, root, (moment){0}, 0);
         CHECK(read_again(&w, &r, root_now(&f)));
         for (int k = 0; k < 10; k++) {
             /* Only now and then all of it goes at once. */
@@ -889,7 +889,7 @@ static void test_held_up(void) {
     work w = {.f = &f};
     rules r = rules_for(f.root, NULL, 0, 0);
     finder_total t;
-    start_notes(&w.notes, root, (moment){0});
+    start_notes(&w.notes, root, (moment){0}, 0);
 #define TOTAL_IS(folder, bytes, part) \
     (finder_total_of(&f, in_here(folder), &t) && t.size == (bytes) && !t.incomplete == !(part))
 #define FOLLOW_UNTIL(what) \
@@ -947,7 +947,7 @@ static void test_started_again(void) {
         moment from = w.about.noted;
         if (time == 3) from.notes ^= 1;
         CHECK(!MAC || !time || (w.about.noted.change && w.about.noted.notes));
-        start_notes(&w.notes, root, from);
+        start_notes(&w.notes, root, from, UINT64_MAX);
         if (!time) CHECK(read_again(&w, &r, root_now(&f)));
         uint64_t size = time == 0 ? 70 : time == 1 ? 1000 + 40 + 5 : 2000 + 40 + 5;
         told is = NOTHING_NEW;
@@ -1003,7 +1003,7 @@ static void test_allowed(void) {
     const uint32_t first[] = {0, FINDER_DOCUMENTS, 0, FINDER_DESKTOP, 7}, later[] = {FINDER_DOCUMENTS, 7, FINDER_DOWNLOADS, 7, 7};
     for (int i = 0; i < 5; i++) {
         work w = {.f = &f};
-        start_notes(&w.notes, root, (moment){0});
+        start_notes(&w.notes, root, (moment){0}, 0);
         for (int step = 0; step < 2; step++) {
             uint32_t may = step ? later[i] : first[i];
             rules r = rules_for(f.root, NULL, 0, may);
@@ -1153,7 +1153,7 @@ static void test_totals(uint64_t first, uint64_t rounds) {
         for (int i = 0; i < 3; i++) change_something(root);
         /* Folders that changed just now are looked at anyway. Most aren't as new as that. */
         nap(SLACK + 1.1);
-        start_notes(&w.notes, root, (moment){0});
+        start_notes(&w.notes, root, (moment){0}, 0);
         CHECK(read_again(&w, &r, root_now(&f)) && totals_are_right(&f, root, true));
         for (int k = 0; k < 200; k++) {
             if (k == 100) nap(SLACK + 1.1), follow(&w, &r);

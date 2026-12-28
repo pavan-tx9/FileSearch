@@ -124,12 +124,13 @@ static uint64_t notes_kept(const char *root) {
 /* Before anything is read, so that nothing is missed. */
 static moment last_change(const notes *n) { return n->kept ? (moment){FSEventsGetCurrentEventId(), n->kept} : (moment){0}; }
 
-/* From now on, all changes are noted, and so are those since `from` if they are still known. */
-static void start_notes(notes *n, const char *root_is, moment from) {
+/* From now on, all changes are noted, and so are those since `from` if they are still known and no more than `most`. */
+static void start_notes(notes *n, const char *root_is, moment from, uint64_t most) {
     enum { UTF8 = 0x08000100, AT_ONCE = 2 };
     pthread_mutex_init(&n->lock, NULL), pthread_cond_init(&n->came, NULL);
     n->kept = notes_kept(root_is);
-    n->is_late = from.notes && from.notes == n->kept && from.change <= last_change(n).change;
+    uint64_t last = last_change(n).change;
+    n->is_late = from.notes && from.notes == n->kept && from.change <= last && last - from.change <= most;
     drop_notes(n, !n->is_late);
     const void *root = CFStringCreateWithCString(NULL, "/", UTF8);
     const void *roots = CFArrayCreate(NULL, &root, 1, kCFTypeArrayCallBacks);
@@ -143,7 +144,16 @@ static void start_notes(notes *n, const char *root_is, moment from) {
     if (!n->stream) return;
     n->queue = dispatch_queue_create("finder.changes", NULL);
     FSEventStreamSetDispatchQueue(n->stream, n->queue);
-    if (!FSEventStreamStart(n->stream)) end_stream(n);
+    if (!FSEventStreamStart(n->stream)) {
+        end_stream(n);
+        return;
+    }
+    /* What was noted since a moment ago comes sooner than every folder could be looked at. Anything longer is taken when it
+     * is there. */
+    static const struct timespec A_MOMENT = {0, 200000000};
+    pthread_mutex_lock(&n->lock);
+    while (n->is_late && !pthread_cond_timedwait_relative_np(&n->came, &n->lock, &A_MOMENT)) {}
+    pthread_mutex_unlock(&n->lock);
 }
 
 static void end_notes(notes *n) {
@@ -155,20 +165,20 @@ static void end_notes(notes *n) {
 /* Takes the folders something changed in since the last time. */
 static telling take_notes(notes *n, const view *v, arena *a, folders *to) {
     if (!n->stream) return NOT_TOLD;
-    /* What was noted before this began comes at once, and takes less time than looking at every folder. */
-    static const struct timespec A_SECOND = {1, 0};
     pthread_mutex_lock(&n->lock);
-    while (n->is_late && !pthread_cond_timedwait_relative_np(&n->came, &n->lock, &A_SECOND)) {}
+    bool is_late = n->is_late;
     pthread_mutex_unlock(&n->lock);
+    /* That would wait for all of it. */
+    if (is_late) return NOT_TOLD;
     /* Waits until all is noted that macOS told of. What it tells later is there the next time. */
     FSEventStreamFlushSync(n->stream);
     pthread_mutex_lock(&n->lock);
-    telling is = n->is_late ? NOT_TOLD : n->missed ? MISSED : ALL_TOLD;
+    telling is = n->missed ? MISSED : ALL_TOLD;
     trail way = {0};
     uint32_t id;
     for (uint32_t i = 0; i < n->all.n && is == ALL_TOLD; i++)
         if (find_path(v, &way, n->all.at[i], &id)) ADD(a, to, id);
-    if (is != NOT_TOLD) drop_notes(n, false);
+    drop_notes(n, false);
     pthread_mutex_unlock(&n->lock);
     return is;
 }
@@ -178,7 +188,7 @@ typedef struct {
 } notes;
 static void begin_anew(notes *n, bool missed) { (void)n, (void)missed; }
 static moment last_change(const notes *n) { return (void)n, (moment){0}; }
-static void start_notes(notes *n, const char *root, moment from) { (void)n, (void)root, (void)from; }
+static void start_notes(notes *n, const char *root, moment from, uint64_t most) { (void)n, (void)root, (void)from, (void)most; }
 static void end_notes(notes *n) { (void)n; }
 static telling take_notes(notes *n, const view *v, arena *a, folders *to) {
     (void)n, (void)v, (void)a, (void)to;
