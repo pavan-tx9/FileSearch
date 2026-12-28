@@ -16,7 +16,7 @@ static const double
     TICK = .1,
     /* Everything is read again after this long, for the sizes of files that were written to in place. */
     REREAD = 6 * 60 * 60,
-    /* The same where it can't be told what changed, and never more often than that. */
+    /* The same where it can't be told what changed or a Mac missed something, and never more often than that. */
     REREAD_UNTOLD = 5 * 60,
     /* While someone searches, what changed is asked for this often, or less often if it takes long. For as long as
      * nothing is typed, each time after twice as long, up to so long if something did change and if nothing did. */
@@ -179,6 +179,8 @@ typedef struct {
     /* The same as in there, but more exactly. */
     double seen;
     notes notes;
+    /* Not all that a Mac noted is in the list. A file that was written to in place may be larger now. */
+    bool missed;
     openings used;
     arena used_in;
     /* Folders that couldn't be read, but may be later, and when to try again. */
@@ -337,6 +339,8 @@ static bool read_again(work *w, const rules *rules, uint32_t root) {
     finder *f = w->f;
     list *l = new_list(), *before = w->list;
     double started = clock_now();
+    moment noted = last_change(&w->notes);
+    begin_anew(&w->notes, false);
     reading r = {f, new_walk(rules, l)};
     pthread_t thread;
     bool first = !before, stop = false;
@@ -371,13 +375,14 @@ static bool read_again(work *w, const rules *rules, uint32_t root) {
     if (!fine) {
         let_go_of_view(old), let_go_of_list(l);
         w->list = before;
+        begin_anew(&w->notes, true);
         return false;
     }
     w->list = before;
     use_list(w, l);
-    w->seen = started;
+    w->seen = started, w->missed = false;
     w->about = (about){.read = (int64_t)started, .seen = (int64_t)started, .unread = unread, .left_out = rules->left_out,
-                       .options = options_of(f), .root = root};
+                       .options = options_of(f), .root = root, .noted = noted};
     w->unsaved = true;
     show(w);
     return true;
@@ -419,6 +424,7 @@ static void look_at_held_up(work *w, catching_up *c, folders *look) {
 static told follow(work *w, const rules *rules) {
     finder *f = w->f;
     double started = clock_now();
+    moment noted = last_change(&w->notes);
     catching_up c = {.rules = rules, .v = f->view, .disks = disks_of(f->root.at), .since = (int64_t)w->seen - SLACK};
     c.met.in = &c.in;
     folders look = {0};
@@ -445,7 +451,8 @@ static told follow(work *w, const rules *rules) {
         for (uint32_t i = 0; i < last.n; i++) look_at_these(&c, &last.at[i].id, 1);
     }
     bool known = w->seen <= started;
-    if (known && !add_noted(&w->notes, c.v, w->seen, &c.in, &look)) look_at_all(c.v, c.disks, w->seen, &c.in, &look);
+    telling is = known ? take_notes(&w->notes, c.v, &c.in, &look) : NOT_TOLD;
+    if (known && is != ALL_TOLD) look_at_all(c.v, c.disks, w->seen, &c.in, &look);
     if (known) look_at_held_up(w, &c, &look);
     for (uint32_t i = 0; i < look.n; i++) look_into(&c, look.at[i]);
     known = known && catch_up(&c);
@@ -454,12 +461,14 @@ static told follow(work *w, const rules *rules) {
     drop(&c.in);
     if (known) {
         w->seen = started, w->about.seen = (int64_t)started, w->about.left_out &= rules->left_out;
-        w->unsaved |= !!newly;
+        w->unsaved |= !!newly, w->missed |= is == MISSED;
+        if (is == ALL_TOLD && !w->missed) w->about.noted = noted;
         /* Before the app is told, as it may ask right then. */
         pthread_mutex_lock(&f->lock);
         f->left_out = w->about.left_out;
         pthread_mutex_unlock(&f->lock);
     }
+    if (!known) begin_anew(&w->notes, true);
     if (news) {
         list *l = w->list;
         w->unsaved = true;
@@ -549,6 +558,12 @@ static bool is_counted(finder *f) {
     return is;
 }
 
+/* Whether everything has to be read again, however little changed. */
+static bool is_old(const work *w) {
+    double age = clock_now() - (double)w->about.read;
+    return !w->list || age < 0 || age >= (w->missed ? REREAD_UNTOLD : REREAD);
+}
+
 static void look_after(work *w) {
     finder *f = w->f;
     double full_at = -REREAD_UNTOLD;
@@ -561,6 +576,7 @@ static void look_after(work *w) {
         load_list(w, root, &rules);
         drop(&rules.in);
     }
+    start_notes(&w->notes, f->root.at, is_old(w) ? (moment){0} : w->about.noted);
     for (int quiet = 1;; quiet++) {
         if ((root = root_now(f)) != w->about.root) {
             /* It was taken away, or something else is there now. */
@@ -574,8 +590,8 @@ static void look_after(work *w) {
         allowed = f->allowed;
         pthread_mutex_unlock(&f->lock);
         rules rules = rules_for(f->root, f->skip, f->skips, allowed);
-        double started = now(), age = clock_now() - (double)w->about.read;
-        bool full = !w->list || age >= REREAD || age < 0, fine = true;
+        double started = now();
+        bool full = is_old(w), fine = true;
         told is = full ? NOTHING_NEW : follow(w, &rules);
         bool behind = is == CANT_TELL;
         if (full || (is == CANT_TELL && started - full_at >= REREAD_UNTOLD)) {
@@ -626,7 +642,6 @@ static void *run_finder(void *of) {
         if (!f->found_folders) find_folders(f), f->found_folders = true;
         work w = {.f = f};
         w.used = load_opened(f, &w.used_in);
-        start_notes(&w.notes);
         look_after(&w);
         end_notes(&w.notes);
         pthread_mutex_lock(&f->lock);

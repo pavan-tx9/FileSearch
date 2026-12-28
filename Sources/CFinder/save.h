@@ -99,6 +99,8 @@ typedef struct {
     uint32_t left_out;
     /* The number of the root, as another disk may be there the next time. */
     uint32_t root;
+    /* All that a Mac noted until then is in the list. */
+    moment noted;
 } about;
 
 typedef struct {
@@ -114,7 +116,7 @@ typedef struct {
     uint32_t packed, hash;
 } block;
 
-static const char WHAT[8] = "FINDER3";
+static const char WHAT[8] = "FINDER4";
 
 /* What is saved, one after the other. Numbers are split up into all their first bytes, all their second ones and so on,
  * and if they are much like the one before, only how much they differ is kept. */

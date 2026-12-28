@@ -833,7 +833,7 @@ static void test_follow(uint64_t first, uint64_t rounds) {
         str skip = str_of(strdup(in_here("world/src")));
         rules r = rules_for(f.root, &skip, 1, 0);
         change_something(root);
-        start_notes(&w.notes);
+        start_notes(&w.notes, root, (moment){0});
         CHECK(read_again(&w, &r, root_now(&f)));
         for (int k = 0; k < 10; k++) {
             /* Only now and then all of it goes at once. */
@@ -889,7 +889,7 @@ static void test_held_up(void) {
     work w = {.f = &f};
     rules r = rules_for(f.root, NULL, 0, 0);
     finder_total t;
-    start_notes(&w.notes);
+    start_notes(&w.notes, root, (moment){0});
 #define TOTAL_IS(folder, bytes, part) \
     (finder_total_of(&f, in_here(folder), &t) && t.size == (bytes) && !t.incomplete == !(part))
 #define FOLLOW_UNTIL(what) \
@@ -929,13 +929,58 @@ static void test_held_up(void) {
     remove_all(root), free(root);
 }
 
-/* What the user hasn't allowed yet isn't in there. Once it is, only that is read. */
+/* What changed while nobody searched is there without reading everything again. A Mac noted it, also in files that were
+ * written to in place. Where notes are missing, that is known. */
+static void test_started_again(void) {
+    char *root = strdup(in_here("again")), *store = strdup(in_here("store"));
+    CHECK(!mkdir(root, 0755) && !mkdir(in_here("again/a"), 0755) && !mkdir(in_here("again/b"), 0755));
+    write_file(in_here("again/a/in place"), 10), write_file(in_here("again/a/gone"), 20), write_file(in_here("again/b/stays"), 40);
+    finder f = {.root = str_of(root), .store = store, .hold = 60, .until = now() + 1e6};
+    pthread_mutex_init(&f.lock, NULL), pthread_cond_init(&f.wake, NULL);
+    rules r = rules_for(f.root, NULL, 0, 0);
+    finder_total t;
+    for (int time = 0; time < 4; time++) {
+        work w = {.f = &f};
+        load_list(&w, root_now(&f), &r);
+        CHECK(!w.list == !time);
+        /* The last time, as if they were other notes than the list knows of. */
+        moment from = w.about.noted;
+        if (time == 3) from.notes ^= 1;
+        CHECK(!MAC || !time || (w.about.noted.change && w.about.noted.notes));
+        start_notes(&w.notes, root, from);
+        if (!time) CHECK(read_again(&w, &r, root_now(&f)));
+        uint64_t size = time == 0 ? 70 : time == 1 ? 1000 + 40 + 5 : 2000 + 40 + 5;
+        told is = NOTHING_NEW;
+        for (int tries = 0; tries < (MAC ? 100 : 1) && (!tries || !finder_total_of(&f, root, &t) || t.size != size); tries++) {
+            if (tries) nap(.03);
+            CHECK((is = follow(&w, &r)) != CANT_TELL);
+        }
+        CHECK(finder_total_of(&f, root, &t) && t.size == size && t.files == 3 && !t.incomplete);
+        CHECK(w.missed == (MAC && time == 3) && !is_old(&w));
+        if (time == 3) w.about.read -= (int64_t)REREAD_UNTOLD, CHECK(is_old(&w) == MAC);
+        w.unsaved = true, save_list(&w), end_notes(&w.notes);
+        view *old = f.view;
+        f.view = NULL;
+        let_go_of_view(old), let_go_of_list(w.list), drop(&w.used_in), drop(&w.held_up_in);
+        if (time > 1) continue;
+        /* So that nothing but the file itself is new. */
+        nap(SLACK + 1.1);
+        int file = open(in_here("again/a/in place"), O_WRONLY);
+        CHECK(file >= 0 && !ftruncate(file, 1000 * (time + 1)) && !close(file));
+        if (!time) unlink(in_here("again/a/gone")), write_file(in_here("again/b/new"), 5);
+        /* Linux tells nothing of the file, so there the folder has to. */
+        else if (!MAC) write_file(in_here("again/a/other"), 0), unlink(in_here("again/a/other"));
+    }
+    drop(&r.in), remove_all(store), remove_all(root), free(store), free(root);
+}
+
 /* What an app learns if it asks as soon as it is told. */
 static void ask_what_is_left_out(void *of) {
     finder_status is;
     finder_get_status(((finder **)of)[0], &is);
     *((uint32_t **)of)[1] = is.left_out;
 }
+/* What the user hasn't allowed yet isn't in there. Once it is, only that is read. */
 static void test_allowed(void) {
     if (!MAC) return;
     char *root = strdup(in_here("home")), *was = strdup(getenv("HOME")), *store = strdup(in_here("store"));
@@ -958,7 +1003,7 @@ static void test_allowed(void) {
     const uint32_t first[] = {0, FINDER_DOCUMENTS, 0, FINDER_DESKTOP, 7}, later[] = {FINDER_DOCUMENTS, 7, FINDER_DOWNLOADS, 7, 7};
     for (int i = 0; i < 5; i++) {
         work w = {.f = &f};
-        start_notes(&w.notes);
+        start_notes(&w.notes, root, (moment){0});
         for (int step = 0; step < 2; step++) {
             uint32_t may = step ? later[i] : first[i];
             rules r = rules_for(f.root, NULL, 0, may);
@@ -1108,7 +1153,7 @@ static void test_totals(uint64_t first, uint64_t rounds) {
         for (int i = 0; i < 3; i++) change_something(root);
         /* Folders that changed just now are looked at anyway. Most aren't as new as that. */
         nap(SLACK + 1.1);
-        start_notes(&w.notes);
+        start_notes(&w.notes, root, (moment){0});
         CHECK(read_again(&w, &r, root_now(&f)) && totals_are_right(&f, root, true));
         for (int k = 0; k < 200; k++) {
             if (k == 100) nap(SLACK + 1.1), follow(&w, &r);
@@ -1188,7 +1233,7 @@ static void test_damage(uint64_t first, uint64_t rounds) {
         seed_with(seed);
         list *l = new_list();
         add_random(l, 1 + below(seed % 16 ? 2000 : 80000));
-        about was = {seed, 2, 3, 4, 5, 0}, is;
+        about was = {seed, 2, 3, 4, 5, 0, {6, 7}}, is;
         CHECK(save(l, path, was) && !load(path, 5, str_of("/"), &is));
         list *same_one = load(path, 4, str_of("/"), &is);
         CHECK(same_one && !memcmp(&was, &is, sizeof is));
@@ -1249,7 +1294,7 @@ static void test_damage(uint64_t first, uint64_t rounds) {
 int main(int n, char **a) {
     CHECK(n > 2 && realpath(a[1], here));
     uint64_t rounds = n > 3 ? strtoull(a[3], NULL, 10) : 0, first = n > 4 ? strtoull(a[4], NULL, 10) : 0;
-    if (!strcmp(a[2], "fixed")) test_likely(), test_mac(), test_meant(), test_used(), test_words(), test_letters(), test_marks(), test_around(), test_held_up(), test_allowed(), test_limits();
+    if (!strcmp(a[2], "fixed")) test_likely(), test_mac(), test_meant(), test_used(), test_words(), test_letters(), test_marks(), test_around(), test_held_up(), test_started_again(), test_allowed(), test_limits();
     else if (!strcmp(a[2], "random")) test_random(first, rounds);
     else if (!strcmp(a[2], "follow")) test_follow(first, rounds);
     else if (!strcmp(a[2], "damage")) test_damage(first, rounds);

@@ -2,7 +2,7 @@
  *
  * Whatever is added to a folder, taken out of it or renamed in it changes the folder itself. So it is enough to look at
  * the folders that are known, which takes a fraction of the time it takes to read what is in them. A Mac notes the
- * changes itself, for as long as it is asked to. */
+ * changes itself, also while nobody asks, and then even those are few. */
 #ifndef FINDER_FOLLOW_H
 #define FINDER_FOLLOW_H
 
@@ -22,13 +22,22 @@ typedef MANY(uint32_t) folders;
 
 /* ---- What a Mac noted ---- */
 
+/* `NOT_TOLD`: nothing is noted, or not all of it has come yet. `MISSED`: some of it never will. */
+typedef enum { ALL_TOLD, NOT_TOLD, MISSED } telling;
+
 #ifdef __APPLE__
 /* A few of Apple's functions, so that nothing else of theirs is needed. */
 extern const char kCFTypeArrayCallBacks[];
 extern const void *CFStringCreateWithCString(const void *, const char *, uint32_t);
 extern const void *CFArrayCreate(const void *, const void **, long, const void *);
 extern void CFRelease(const void *);
+typedef struct {
+    uint8_t is[16];
+} uuid_bytes;
+extern uuid_bytes CFUUIDGetUUIDBytes(const void *);
 typedef void on_change(const void *, void *, size_t, void *, const uint32_t *, const uint64_t *);
+extern const void *FSEventsCopyUUIDForDevice(dev_t);
+extern uint64_t FSEventsGetCurrentEventId(void);
 extern void *FSEventStreamCreate(const void *, on_change *, const void *, const void *, uint64_t, double, uint32_t);
 extern void FSEventStreamSetDispatchQueue(void *, void *);
 extern unsigned char FSEventStreamStart(void *);
@@ -39,41 +48,53 @@ extern void FSEventStreamRelease(void *);
 extern void *dispatch_queue_create(const char *, const void *);
 extern void dispatch_sync_f(void *, void *, void (*)(void *));
 extern void dispatch_release(void *);
+extern int pthread_cond_timedwait_relative_np(pthread_cond_t *, pthread_mutex_t *, const struct timespec *);
 
 typedef struct {
     void *stream, *queue;
+    /* Which notes these are, or 0 if none are kept for later. */
+    uint64_t kept;
     pthread_mutex_t lock;
-    /* Of everything that changed after this, there is a note. */
-    double since;
+    pthread_cond_t came;
+    /* The folders something changed in since they were last taken. `missed`: there are more. `is_late`: what was noted
+     * before this began is still to come. */
     arena in;
-    MANY(struct { str path; double at; }) all;
+    MANY(str) all;
     map by_hash;
+    bool missed, is_late;
 } notes;
 
-static void forget_notes(notes *n) {
+static void drop_notes(notes *n, bool missed) {
     drop(&n->in);
     memset(&n->all, 0, sizeof n->all);
-    n->by_hash = (map){.in = &n->in}, n->since = clock_now();
+    n->by_hash = (map){.in = &n->in}, n->missed = missed;
+}
+
+/* `missed`: the list lacks something that was noted. Otherwise, all until now will be read. */
+static void begin_anew(notes *n, bool missed) {
+    pthread_mutex_lock(&n->lock);
+    drop_notes(n, missed);
+    pthread_mutex_unlock(&n->lock);
 }
 
 static void on_changes(const void *stream, void *with, size_t count, void *paths, const uint32_t *flags, const uint64_t *ids) {
-    enum { MUST_LOOK_BELOW = 1 };
+    enum { MUST_LOOK_BELOW = 1, COUNT_STARTED_AGAIN = 8, ALL_FROM_BEFORE = 16 };
     notes *n = with;
     (void)stream, (void)ids;
     pthread_mutex_lock(&n->lock);
     for (size_t i = 0; i < count; i++) {
         str path = str_of(((const char **)paths)[i]), data = str_of("/System/Volumes/Data");
+        if (flags[i] & ALL_FROM_BEFORE) {
+            n->is_late = false, pthread_cond_broadcast(&n->came);
+            continue;
+        }
         /* It isn't known what changed, or it is too much. */
-        if (flags[i] & MUST_LOOK_BELOW || n->all.n > MOST_CHANGED) forget_notes(n);
+        if (flags[i] & (MUST_LOOK_BELOW | COUNT_STARTED_AGAIN) || n->all.n > MOST_CHANGED) drop_notes(n, true);
         if (is_in(path, data)) path.at += data.n, path.n -= data.n;
         while (path.n > 1 && path.at[path.n - 1] == '/') path.n--;
         bool is_new;
-        uint32_t *at = map_at(&n->by_hash, hash_of(path.at, path.n), &is_new);
-        if (is_new) {
-            *at = n->all.n;
-            ADD(&n->in, &n->all, (__typeof__(*n->all.at)){{copy_of(&n->in, path), path.n}, 0});
-        }
-        n->all.at[*at].at = clock_now();
+        map_at(&n->by_hash, hash_of(path.at, path.n), &is_new);
+        if (is_new) ADD(&n->in, &n->all, (str){copy_of(&n->in, path), path.n});
     }
     pthread_mutex_unlock(&n->lock);
 }
@@ -88,13 +109,28 @@ static void end_stream(notes *n) {
     n->stream = NULL;
 }
 
-/* From now on, all changes are noted. Before the paths are read, so that nothing is missed. */
-static void start_notes(notes *n) {
+/* Only for the disk the Mac started from. Another one may have been changed by another computer. */
+static uint64_t notes_kept(const char *root) {
+    struct stat is;
+    disks own = disks_of("/");
+    if (stat(root, &is) || !is_on(&own, is.st_dev)) return 0;
+    const void *uuid = FSEventsCopyUUIDForDevice(own.all[1]);
+    if (!uuid) return 0;
+    uuid_bytes bytes = CFUUIDGetUUIDBytes(uuid);
+    CFRelease(uuid);
+    return hash_of((const char *)bytes.is, sizeof bytes.is);
+}
+
+/* Before anything is read, so that nothing is missed. */
+static moment last_change(const notes *n) { return n->kept ? (moment){FSEventsGetCurrentEventId(), n->kept} : (moment){0}; }
+
+/* From now on, all changes are noted, and so are those since `from` if they are still known. */
+static void start_notes(notes *n, const char *root_is, moment from) {
     enum { UTF8 = 0x08000100, AT_ONCE = 2 };
-    pthread_mutex_init(&n->lock, NULL);
-    pthread_mutex_lock(&n->lock);
-    forget_notes(n);
-    pthread_mutex_unlock(&n->lock);
+    pthread_mutex_init(&n->lock, NULL), pthread_cond_init(&n->came, NULL);
+    n->kept = notes_kept(root_is);
+    n->is_late = from.notes && from.notes == n->kept && from.change <= last_change(n).change;
+    drop_notes(n, !n->is_late);
     const void *root = CFStringCreateWithCString(NULL, "/", UTF8);
     const void *roots = CFArrayCreate(NULL, &root, 1, kCFTypeArrayCallBacks);
     struct {
@@ -102,7 +138,7 @@ static void start_notes(notes *n) {
         void *with;
         const void *others[3];
     } context = {0, n, {NULL}};
-    n->stream = FSEventStreamCreate(NULL, on_changes, &context, roots, UINT64_MAX, 0.5, AT_ONCE);
+    n->stream = FSEventStreamCreate(NULL, on_changes, &context, roots, n->is_late ? from.change : UINT64_MAX, 0.5, AT_ONCE);
     CFRelease(roots), CFRelease(root);
     if (!n->stream) return;
     n->queue = dispatch_queue_create("finder.changes", NULL);
@@ -112,33 +148,41 @@ static void start_notes(notes *n) {
 
 static void end_notes(notes *n) {
     if (n->stream) FSEventStreamStop(n->stream), end_stream(n);
-    pthread_mutex_destroy(&n->lock);
+    pthread_mutex_destroy(&n->lock), pthread_cond_destroy(&n->came);
     drop(&n->in);
 }
 
-/* Adds the folders something changed in since then. False if that isn't known. */
-static bool add_noted(notes *n, const view *v, double since, arena *a, folders *to) {
-    if (!n->stream) return false;
-    /* Waits until all is noted that macOS told of. What it tells later has a later time, and is there the next time. */
+/* Takes the folders something changed in since the last time. */
+static telling take_notes(notes *n, const view *v, arena *a, folders *to) {
+    if (!n->stream) return NOT_TOLD;
+    /* What was noted before this began comes at once, and takes less time than looking at every folder. */
+    static const struct timespec A_SECOND = {1, 0};
+    pthread_mutex_lock(&n->lock);
+    while (n->is_late && !pthread_cond_timedwait_relative_np(&n->came, &n->lock, &A_SECOND)) {}
+    pthread_mutex_unlock(&n->lock);
+    /* Waits until all is noted that macOS told of. What it tells later is there the next time. */
     FSEventStreamFlushSync(n->stream);
     pthread_mutex_lock(&n->lock);
-    bool known = n->since <= since;
+    telling is = n->is_late ? NOT_TOLD : n->missed ? MISSED : ALL_TOLD;
     trail way = {0};
     uint32_t id;
-    for (uint32_t i = 0; i < n->all.n && known; i++)
-        if (n->all.at[i].at >= since && find_path(v, &way, n->all.at[i].path, &id)) ADD(a, to, id);
+    for (uint32_t i = 0; i < n->all.n && is == ALL_TOLD; i++)
+        if (find_path(v, &way, n->all.at[i], &id)) ADD(a, to, id);
+    if (is != NOT_TOLD) drop_notes(n, false);
     pthread_mutex_unlock(&n->lock);
-    return known;
+    return is;
 }
 #else
 typedef struct {
     int none;
 } notes;
-static void start_notes(notes *n) { (void)n; }
+static void begin_anew(notes *n, bool missed) { (void)n, (void)missed; }
+static moment last_change(const notes *n) { return (void)n, (moment){0}; }
+static void start_notes(notes *n, const char *root, moment from) { (void)n, (void)root, (void)from; }
 static void end_notes(notes *n) { (void)n; }
-static bool add_noted(notes *n, const view *v, double since, arena *a, folders *to) {
-    (void)n, (void)v, (void)since, (void)a, (void)to;
-    return false;
+static telling take_notes(notes *n, const view *v, arena *a, folders *to) {
+    (void)n, (void)v, (void)a, (void)to;
+    return NOT_TOLD;
 }
 #endif
 
