@@ -232,7 +232,7 @@ static void look_at(reader *r, const char *name) {
  * attempt after some seconds. That says nothing about what is in there. */
 static bool is_held_up(int error) { return error == EINTR || error == EMFILE || error == ENFILE; }
 
-/* The next few in a folder: 1, or 0 if there are no more, or -1 if the disk gave up. */
+/* The next few in a folder: 1, or 0 if there are no more, or -1 if it can't be listed, and `errno` says why. */
 #ifdef __APPLE__
 /* As in <sys/vnode.h>. */
 enum { A_PLAIN_ONE = 1, A_DIRECTORY = 2, A_LINK = 5 };
@@ -248,11 +248,13 @@ static int next_few(reader *r) {
             size_t n = strlen(e->d_name) + 1;
             look_at(r, memcpy(take(&r->in, n), e->d_name, n));
         }
-        r->missed = r->missed || (!e && errno);
+        int error = e ? 0 : errno;
+        r->missed = r->missed || error;
         if (r->are.n) return 1;
         closedir(r->slowly);
         r->slowly = NULL;
-        return 0;
+        errno = error;
+        return error ? -1 : 0;
     }
     struct attrlist want = {.bitmapcount = ATTR_BIT_MAP_COUNT,
                             .commonattr = ATTR_CMN_RETURNED_ATTRS | ATTR_CMN_ERROR | ATTR_CMN_NAME | ATTR_CMN_DEVID |
@@ -292,7 +294,7 @@ static int next_few(reader *r) {
             NEXT(has.fileattr & ATTR_FILE_LINKCOUNT, uint32_t, names);
             NEXT(has.fileattr & ATTR_FILE_DATALENGTH, off_t, length);
         }
-        if (size < 24 || size > (size_t)(end - start)) return -1;
+        if (size < 24 || size > (size_t)(end - start)) return errno = EIO, -1;
         at = start + size;
         if (error || !name.attr_length || name_at + name.attr_dataoffset + name.attr_length > at) {
             r->missed = true;
@@ -322,10 +324,11 @@ static int next_few(reader *r) {
 
 static void begin_reading(reader *r, int folder) { r->folder = folder, r->slowly = NULL, r->missed = false; }
 
-/* Whether it could be read that far. Calls with each few. */
-static bool read_folder(reader *r, void (*take_them)(void *with, reader *r), void *with) {
+/* Calls with each few. 0 if that was all, or why it can't be listed. */
+static int read_folder(reader *r, void (*take_them)(void *with, reader *r), void *with) {
     for (int got, times = 0; (got = next_few(r)); times++) {
         if (got < 0) {
+            int error = errno;
 #ifdef __APPLE__
             /* Starting over would list what was read already a second time. */
             int again = times || r->slowly ? -1 : dup(r->folder);
@@ -334,11 +337,11 @@ static bool read_folder(reader *r, void (*take_them)(void *with, reader *r), voi
 #else
             (void)times;
 #endif
-            return false;
+            return error ? error : EIO;
         }
         take_them(with, r);
     }
-    return true;
+    return 0;
 }
 
 static reader new_reader(disks d) { return (reader){.disks = d, .room = pages(ROOM_FOR_ENTRIES)}; }
@@ -490,7 +493,8 @@ static void *walk_on(void *of) {
             /* With too many open, those in it are opened by their whole path. */
             bool close_soon = atomic_load(&w->open) > w->most_open;
             if (close_soon) f->file = -1;
-            if (!read_folder(&r, take_all, &(walk_folder){w, f, t.id})) not_read(w, t.id, true);
+            int error = read_folder(&r, take_all, &(walk_folder){w, f, t.id});
+            if (error) not_read(w, t.id, is_held_up(error));
             else if (!r.missed) set_unread(w->list, t.id, false);
             if (close_soon) close(r.folder), atomic_fetch_sub(&w->open, 1);
             close_folder(w, f);

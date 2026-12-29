@@ -16,8 +16,24 @@ static int open_or_not(int in, const char *path, int flags, ...) {
     atomic_fetch_add(&held_up_times, 1);
     return errno = EINTR, -1;
 }
+/* This folder can be opened, but not listed, for this reason. */
+static _Atomic(uint64_t) unlisted;
+static atomic_int unlisted_for;
+static bool is_unlisted(int folder) {
+    struct stat is;
+    return atomic_load(&unlisted) && !fstat(folder, &is) && is.st_ino == atomic_load(&unlisted) && (errno = atomic_load(&unlisted_for));
+}
 #define open(...) open_or_not(AT_FDCWD, __VA_ARGS__)
 #define openat(...) open_or_not(__VA_ARGS__)
+#ifdef __APPLE__
+#include <dirent.h>
+#include <sys/attr.h>
+#define getattrlistbulk(folder, ...) (is_unlisted(folder) ? -1 : getattrlistbulk(folder, __VA_ARGS__))
+#define readdir(d) (is_unlisted(dirfd(d)) ? NULL : (errno = 0, readdir(d)))
+#else
+#include <sys/syscall.h>
+#define syscall(what, folder, ...) (is_unlisted(folder) ? -1 : syscall(what, folder, __VA_ARGS__))
+#endif
 #include "../../Sources/CFinder/finder.c"
 #include <limits.h>
 
@@ -922,11 +938,58 @@ static void test_held_up(void) {
     CHECK(held_up_times == 1 && w.held_up.n == 1);
     atomic_store(&held_up, NULL), w.try_at = 0;
     FOLLOW_UNTIL(TOTAL_IS("held", 180, false));
-#undef TOTAL_IS
-#undef FOLLOW_UNTIL
     end_notes(&w.notes);
     let_go_of_view(f.view), let_go_of_list(w.list), drop(&w.used_in), drop(&w.held_up_in), drop(&r.in);
     remove_all(root), free(root);
+}
+
+/* Some folders open, but can't be listed. Only what may work later is tried again, and only for that the next app that starts
+ * reads everything again. */
+static void test_unlisted(void) {
+    char *root = strdup(in_here("unlisted")), *store = strdup(in_here("unlisted store"));
+    CHECK(!mkdir(root, 0755) && !mkdir(in_here("unlisted/shut"), 0755));
+    write_file(in_here("unlisted/shut/first.txt"), 10), write_file(in_here("unlisted/second.txt"), 20);
+    struct stat is;
+    CHECK(!stat(in_here("unlisted/shut"), &is));
+    rules r = rules_for(str_of(root), NULL, 0, 0);
+    finder_total t;
+    const int whys[] = {EPERM, EACCES, EIO, EINTR, EMFILE};
+    for (int i = 0; i < 5; i++) {
+        bool later = i > 2;
+        finder f = {.root = str_of(root), .store = store, .hold = 60, .until = now() + 1e6};
+        pthread_mutex_init(&f.lock, NULL), pthread_cond_init(&f.wake, NULL);
+        work w = {.f = &f};
+        start_notes(&w.notes, root, (moment){0}, 0);
+        atomic_store(&unlisted_for, whys[i]), atomic_store(&unlisted, is.st_ino);
+        CHECK(read_again(&w, &r, root_now(&f)));
+        CHECK(f.unread == 1 && w.held_up.n == later && TOTAL_IS("unlisted", 20, true));
+        save_list(&w);
+        about about;
+        char path[4096];
+        in_store(&f, "list", path);
+        list *l = load(path, options_of(&f), f.root, &about);
+        CHECK(l && !about.read == later);
+        let_go_of_list(l);
+        /* It is there once it can be listed and something says so. */
+        atomic_store(&unlisted, 0), w.try_at = 0;
+        nap(MAC ? 0 : 1.1);
+        write_file(in_here("unlisted/shut/other.txt"), 1);
+        FOLLOW_UNTIL(TOTAL_IS("unlisted", 31, false));
+        CHECK(!w.held_up.n);
+        /* And if it can't be listed any more, only what isn't for this app is forgotten. */
+        atomic_store(&unlisted, is.st_ino);
+        nap(MAC ? 0 : 1.1);
+        CHECK(!unlink(in_here("unlisted/shut/other.txt")));
+        FOLLOW_UNTIL(TOTAL_IS("unlisted", i < 2 ? 20 : 31, true));
+        CHECK(w.held_up.n == later);
+        atomic_store(&unlisted, 0);
+        end_notes(&w.notes);
+        let_go_of_view(f.view), let_go_of_list(w.list), drop(&w.used_in), drop(&w.held_up_in);
+    }
+#undef TOTAL_IS
+#undef FOLLOW_UNTIL
+    drop(&r.in);
+    remove_all(root), remove_all(store), free(root), free(store);
 }
 
 /* What changed while nobody searched is there without reading everything again. A Mac noted it, also in files that were
@@ -1294,7 +1357,7 @@ static void test_damage(uint64_t first, uint64_t rounds) {
 int main(int n, char **a) {
     CHECK(n > 2 && realpath(a[1], here));
     uint64_t rounds = n > 3 ? strtoull(a[3], NULL, 10) : 0, first = n > 4 ? strtoull(a[4], NULL, 10) : 0;
-    if (!strcmp(a[2], "fixed")) test_likely(), test_mac(), test_meant(), test_used(), test_words(), test_letters(), test_marks(), test_around(), test_held_up(), test_started_again(), test_allowed(), test_limits();
+    if (!strcmp(a[2], "fixed")) test_likely(), test_mac(), test_meant(), test_used(), test_words(), test_letters(), test_marks(), test_around(), test_held_up(), test_unlisted(), test_started_again(), test_allowed(), test_limits();
     else if (!strcmp(a[2], "random")) test_random(first, rounds);
     else if (!strcmp(a[2], "follow")) test_follow(first, rounds);
     else if (!strcmp(a[2], "damage")) test_damage(first, rounds);

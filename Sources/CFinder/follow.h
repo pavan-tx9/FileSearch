@@ -303,6 +303,15 @@ static void keep_entries(void *with, reader *r) {
     }
 }
 
+/* It is the same whether it can't be opened or can't be listed. */
+static void not_listed(listing *to, int error) {
+    /* If it isn't there any more, or something else is, the folder around it tells. */
+    bool is_there = error != ENOENT && error != ENOTDIR && error != ELOOP;
+    to->unread = is_there, to->held_up = is_held_up(error);
+    /* What is in there isn't for this app any more. */
+    to->fine = error == EACCES || error == EPERM;
+}
+
 static void list_some(void *of, size_t part) {
     listing_work *w = of;
     reader r = new_reader(w->disks);
@@ -317,14 +326,14 @@ static void list_some(void *of, size_t part) {
         int flags = O_RDONLY | O_DIRECTORY | O_CLOEXEC | (same(to->path, w->rules->root) ? 0 : O_NOFOLLOW);
         int folder = open(to->path.at, flags);
         if (folder < 0) {
-            /* What is in there isn't for this app any more. */
-            to->fine = to->unread = errno == EACCES || errno == EPERM;
-            to->held_up = is_held_up(errno);
+            not_listed(to, errno);
             continue;
         }
         if (!fstat(folder, &is) && is_on(&w->disks, is.st_dev)) {
             begin_reading(&r, folder);
-            to->fine = read_folder(&r, keep_entries, to), to->held_up = !to->fine, to->unread = r.missed;
+            int error = read_folder(&r, keep_entries, to);
+            if (error) not_listed(to, error);
+            else to->fine = true, to->unread = r.missed;
         }
         close(folder);
     }
@@ -460,12 +469,12 @@ static void put_in_list(catching_up *c, listing *now, const folders *later) {
     list *l = c->v->list;
     /* Something above it is gone. */
     if (now->id != NONE && is_gone(l, now->id)) return;
-    if (now->held_up) {
+    if (now->held_up) ADD(&c->in, &c->held_up, now->id);
+    if (!now->fine) {
         /* What was in it stays until it is known better. */
-        ADD(&c->in, &c->held_up, now->id);
-        if (!is_unread(l, now->id)) set_unread(l, now->id, true), c->news = true;
+        if (now->unread && !is_unread(l, now->id)) set_unread(l, now->id, true), c->news = true;
+        return;
     }
-    if (!now->fine) return;
     map by_hash = {.in = &now->in};
     bool *met = ZEROS(&now->in, bool, now->are.n + 1), watched = is_watched(c->rules, now->path);
     for (uint32_t i = 0; i < now->are.n; i++) {
