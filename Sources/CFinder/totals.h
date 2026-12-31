@@ -45,8 +45,9 @@ static void count_linked(totals *t, arena *a, const list *l, uint32_t n, other_n
     }
 }
 
-/* Of the first so many things in the list. */
-static totals *new_totals(const list *l, uint32_t n) {
+/* Of the first so many things in the list, without those that have a bit in `gone`. */
+static totals *new_totals(const list *l, uint32_t n, const uint64_t *gone) {
+#define IS_GONE(id) (gone[(id) / 64] >> ((id) % 64) & 1)
     totals *t = must(calloc(1, sizeof *t));
     t->size = ZEROS(&t->in, uint64_t, n + 1ull), t->files = ZEROS(&t->in, uint32_t, n + 1ull);
     arena a = {0};
@@ -55,13 +56,13 @@ static totals *new_totals(const list *l, uint32_t n) {
     other_name *linked = TAKE(&a, other_name, most);
     for (uint32_t i = 0; i < most; i++) {
         other_name it = {atomic_load_explicit(&l->linked[i].inode, memory_order_relaxed), l->linked[i].id};
-        if (!it.inode || it.id >= n || is_gone(l, it.id)) continue;
+        if (!it.inode || it.id >= n || IS_GONE(it.id)) continue;
         apart[it.id / 64] |= 1ull << (it.id % 64), linked[many++] = it;
     }
     /* What is in a folder comes after it. */
     for (uint32_t id = n; id--;) {
         uint32_t up = l->spots[id].folder + 1;
-        if (l->kinds[id] > PLAIN_FILE || is_gone(l, id) || apart[id / 64] >> (id % 64) & 1) continue;
+        if (l->kinds[id] > PLAIN_FILE || IS_GONE(id) || apart[id / 64] >> (id % 64) & 1) continue;
         if (l->kinds[id] == PLAIN_FILE) {
             t->size[up] += noted_size(l, id), t->files[up]++;
             continue;
@@ -71,6 +72,7 @@ static totals *new_totals(const list *l, uint32_t n) {
     }
     t->files[0] |= is_unread(l, NONE) ? UNSURE : 0;
     if (many) count_linked(t, &a, l, n, linked, many);
+#undef IS_GONE
     drop(&a);
     return t;
 }

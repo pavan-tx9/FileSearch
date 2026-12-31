@@ -23,7 +23,7 @@
  * up to a few tenths of a second for the strangest things someone may paste. So for each key, search on a thread of its
  * own, and stop the search before. */
 
-/* FileSearch 1.3.0. MIT licence, see LICENSE. */
+/* FileSearch 1.3.1. MIT licence, see LICENSE. */
 
 #ifndef FINDER_H
 #define FINDER_H

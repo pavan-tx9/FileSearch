@@ -2,7 +2,7 @@
  * each repeat where that is. Each different name is there once, as many files are called the same.
  *
  * Whoever adds to a list is the only one who does. Meanwhile, others may read whatever was there when they got to know
- * `n`: nothing moves, and only sizes, times and what is gone change. For that, a list takes far more addresses than it
+ * `n`: nothing moves, and only sizes, times and what is gone change, the last of which they have as it was then. For that, a list takes far more addresses than it
  * will ever need, and memory only for what is in it. */
 #ifndef FINDER_LIST_H
 #define FINDER_LIST_H
@@ -233,6 +233,13 @@ static void cross_out(list *l, uint32_t id) {
     if (is_gone(l, id)) return;
     atomic_fetch_or_explicit(&l->gone[id / 64], 1ull << (id % 64), memory_order_relaxed);
     atomic_fetch_add(&l->gone_n, 1);
+}
+
+/* A bit for each of the first so many that isn't there now. */
+static uint64_t *gone_now(arena *a, const list *l, uint32_t n) {
+    uint64_t *gone = TAKE(a, uint64_t, n / 64 + 1);
+    for (uint32_t i = 0; i < (n + 63) / 64; i++) gone[i] = atomic_load_explicit(&l->gone[i], memory_order_relaxed);
+    return gone;
 }
 
 /* The same without what is gone. */

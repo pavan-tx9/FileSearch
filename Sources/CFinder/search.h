@@ -20,6 +20,9 @@ typedef struct {
     /* The first of those that came later. They come first in `fresh`, and then those that were used. */
     uint32_t from;
     uint32_t n;
+    /* What isn't there. What is crossed out in the list later is still here, or what is in a folder that gets another name
+     * would be nowhere until it was found again. */
+    uint64_t *gone;
     /* When the many were looked at. */
     int64_t made;
     _Atomic(totals *) totals;
@@ -34,11 +37,13 @@ static void let_go_of_view(view *v) {
     free(v);
 }
 
+static inline bool was_gone(const view *v, uint32_t id) { return v->gone[id / 64] >> (id % 64) & 1; }
+
 /* From any thread, the first one of which counts. */
 static const totals *totals_of(view *v) {
     totals *t = atomic_load(&v->totals), *none = NULL;
     if (t) return t;
-    t = new_totals(v->list, v->n);
+    t = new_totals(v->list, v->n, v->gone);
     if (atomic_compare_exchange_strong(&v->totals, &none, t)) return t;
     let_go_of_totals(t);
     return none;
@@ -104,9 +109,9 @@ static uint32_t next_inside(const view *v, uint32_t folder, uint32_t last) {
 static uint32_t find_inside(const view *v, uint32_t folder, str name) {
     const list *l = v->list;
     for (uint32_t id = NONE; (id = next_inside(v, folder, id)) != NONE;)
-        if (!is_gone(l, id) && same(name_of(l, id), name)) return id;
+        if (!was_gone(v, id) && same(name_of(l, id), name)) return id;
     for (uint32_t id = v->from; id < v->n; id++)
-        if (l->spots[id].folder == folder && !is_gone(l, id) && same(name_of(l, id), name)) return id;
+        if (l->spots[id].folder == folder && !was_gone(v, id) && same(name_of(l, id), name)) return id;
     return NONE;
 }
 
@@ -184,7 +189,7 @@ static bool find_loosely(const view *v, str path, uint32_t *id) {
         str name = {path.at + at, n};
         uint32_t folder = *id;
         if ((*id = find_inside(v, folder, name)) != NONE) continue;
-#define IS_IT(it) (!is_gone(l, it) && is_same_name(name_of(l, it), name))
+#define IS_IT(it) (!was_gone(v, it) && is_same_name(name_of(l, it), name))
         for (uint32_t it = NONE; *id == NONE && (it = next_inside(v, folder, it)) != NONE;)
             if (IS_IT(it)) *id = it;
         for (uint32_t it = v->from; *id == NONE && it < v->n; it++)
@@ -216,7 +221,7 @@ static bool is_hidden(const list *l, uint32_t id, uint32_t below) {
 
 static bool allows(const only *o, const view *v, uint32_t id) {
     const list *l = v->list;
-    return !is_gone(l, id) && (o->kind < 0 || o->kind == l->kinds[id]) && (!o->min_size || size_of(l, id) >= o->min_size) &&
+    return !was_gone(v, id) && (o->kind < 0 || o->kind == l->kinds[id]) && (!o->min_size || size_of(l, id) >= o->min_size) &&
            (!o->smaller_than || (l->kinds[id] == PLAIN_FILE && size_of(l, id) < o->smaller_than)) &&
            (!o->since || (modified(l, id) && modified(l, id) >= o->since)) &&
            (!o->before || (modified(l, id) && modified(l, id) < o->before)) &&
@@ -1690,6 +1695,7 @@ static view *new_view(list *l, uint32_t n, int64_t now, const openings *opened) 
     nest(&tree, &a, l);
     atomic_fetch_add(&l->users, 1);
     *v = (view){.users = 1, .list = l, .names = &tree, .from = n, .n = n, .made = now};
+    v->gone = gone_now(&v->in, l, n);
     uses used = find_used(&a, v, opened);
     v->names = new_table(l, n, now, &used);
     drop(&a);
@@ -1705,6 +1711,7 @@ static view *renewed(const view *old, int64_t now, const openings *opened) {
         if (!opened->at[i].path.n && opened->at[i].at >= old->made) return NULL;
     view *v = must(calloc(1, sizeof *v));
     *v = (view){.users = 1, .list = old->list, .names = old->names, .from = old->from, .n = n, .made = old->made};
+    v->gone = gone_now(&v->in, v->list, n);
     atomic_fetch_add(&v->list->users, 1), atomic_fetch_add(&v->names->users, 1);
     uses used = find_used(&v->in, v, opened);
     uint32_t *ids = TAKE(&v->in, uint32_t, new + used.n), count = new, k = new;

@@ -601,6 +601,7 @@ static view *slow_view(list *l, int64_t at, const openings *opened) {
     let_go_of_view(quick);
     atomic_fetch_add(&l->users, 1);
     *v = (view){.users = 1, .list = l, .names = new_table(l, 0, at, &used), .n = how_many(l), .made = at};
+    v->gone = gone_now(&v->in, l, v->n);
     uint32_t *ids = TAKE(&v->in, uint32_t, v->n);
     for (uint32_t i = 0; i < v->n; i++) ids[i] = i;
     habits h = habits_of(&v->in, l, at, &used);
@@ -909,6 +910,32 @@ static void change_something(const char *root) {
         }
     }
     let_go_of_list(l), drop(&a), drop(&r.in);
+}
+
+/* Whoever searches while a folder that got another name is taken in finds all in it, as it was. */
+static void test_moment(void) {
+    char *root = strdup(in_here("moment"));
+    char path[4096], other[4096];
+    remove_all(root), CHECK(!mkdir(root, 0755));
+    snprintf(path, sizeof path, "%s/old", root), CHECK(!mkdir(path, 0755));
+    snprintf(path, sizeof path, "%s/old/report.txt", root), write_file(path, 5);
+    finder f = {.root = str_of(root), .hold = 60, .until = now() + 1e6};
+    pthread_mutex_init(&f.lock, NULL), pthread_cond_init(&f.wake, NULL);
+    work w = {.f = &f};
+    rules r = rules_for(f.root, NULL, 0, 0);
+    start_notes(&w.notes, root, (moment){0}, 0);
+    CHECK(read_again(&w, &r, root_now(&f)));
+    world before = {.list = w.list, .view = f.view};
+    atomic_fetch_add(&f.view->users, 1), atomic_fetch_add(&w.list->users, 1);
+    snprintf(path, sizeof path, "%s/old", root), snprintf(other, sizeof other, "%s/new", root), CHECK(!rename(path, other));
+    for (int tries = 0; tries < 100 && f.view == before.view; tries++) CHECK(follow(&w, &r) != CANT_TELL), nap(MAC ? .03 : .001);
+    world after = {.list = w.list, .view = f.view};
+    CHECK(strstr(ask_for(&before, "report", ANY, 9), "/old/report.txt") && !strstr(ask_for(&before, "report", ANY, 9), "/new/"));
+    CHECK(strstr(ask_for(&after, "report", ANY, 9), "/new/report.txt") && !strstr(ask_for(&after, "report", ANY, 9), "/old/"));
+    CHECK(totals_of(before.view)->files[0] == totals_of(after.view)->files[0]);
+    end_world(&before), drop(&after.in), end_notes(&w.notes);
+    let_go_of_view(f.view), let_go_of_list(w.list), drop(&w.used_in), drop(&w.held_up_in), drop(&r.in);
+    remove_all(root), free(root);
 }
 
 static void test_follow(uint64_t first, uint64_t rounds) {
@@ -1437,7 +1464,7 @@ static void test_damage(uint64_t first, uint64_t rounds) {
 int main(int n, char **a) {
     CHECK(n > 2 && realpath(a[1], here));
     uint64_t rounds = n > 3 ? strtoull(a[3], NULL, 10) : 0, first = n > 4 ? strtoull(a[4], NULL, 10) : 0;
-    if (!strcmp(a[2], "fixed")) test_likely(), test_mac(), test_hidden(), test_meant(), test_used(), test_words(), test_zeros(), test_letters(), test_marks(), test_around(), test_held_up(), test_unlisted(), test_started_again(), test_allowed(), test_limits();
+    if (!strcmp(a[2], "fixed")) test_likely(), test_mac(), test_hidden(), test_meant(), test_used(), test_words(), test_zeros(), test_letters(), test_marks(), test_around(), test_held_up(), test_unlisted(), test_started_again(), test_allowed(), test_moment(), test_limits();
     else if (!strcmp(a[2], "random")) test_random(first, rounds);
     else if (!strcmp(a[2], "follow")) test_follow(first, rounds);
     else if (!strcmp(a[2], "damage")) test_damage(first, rounds);
