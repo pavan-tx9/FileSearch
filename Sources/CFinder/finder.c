@@ -385,9 +385,10 @@ static bool read_again(work *w, const rules *rules, uint32_t root) {
         wait_for(f, min_of(TICK * 1000, 5 + shown) / 1000.);
         if (!is_wanted(f)) atomic_store(&r.walk.stop, stop = true);
         uint32_t n = how_many(l);
-        /* Each time there are twice as many, so all of them together take no longer than the last one. The list from before
-         * only has to know what was opened or forgotten. */
-        if (f->was_read || stop || (first ? n < max_of(shown * 2ull, 1) : !f->opened.n)) continue;
+        /* Each time there are twice as many, so all of them together take no longer than the last one. What was opened or
+         * forgotten counts at once, also in the list from before. */
+        bool grown = first && n >= max_of(shown * 2ull, 1);
+        if (f->was_read || stop || !(grown || (n && f->opened.n))) continue;
         pthread_mutex_unlock(&f->lock);
         if (first) shown = n, w->list = l;
         show(w);
