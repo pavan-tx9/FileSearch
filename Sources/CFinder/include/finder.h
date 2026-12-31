@@ -113,7 +113,12 @@ typedef struct {
     int32_t no_programs;
     /* Not 0: only what is about as likely to be meant as the likeliest, for a list that is short because it knows. */
     int32_t likely;
+    /* Not 0: not what is hidden, or in something hidden, further down than `below`. */
+    int32_t no_hidden;
 } finder_filter;
+
+/* Whether what is in this folder is something that programs keep for themselves, see `no_programs`. The path alone says so. */
+bool finder_is_programs(const char *folder);
 
 /* Nobody needs that search any more. From any thread. */
 void finder_stop(int32_t *stop);

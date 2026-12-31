@@ -61,7 +61,7 @@ typedef struct {
     /* Changed at this moment or later, and before that one, and it is known when it was. 0 if that doesn't matter. */
     int64_t since, before;
     /* And nothing that is further down than right in `below`, nor what programs keep for themselves. */
-    bool directly, no_programs, likely;
+    bool directly, no_programs, likely, no_hidden;
 } only;
 
 typedef struct {
@@ -207,6 +207,13 @@ static bool is_below(const view *v, uint32_t id, uint32_t folder) {
 
 static uint32_t standing(const view *v, uint32_t id);
 
+/* Whether it, or a folder on the way to it, has a dot in front. */
+static bool is_hidden(const list *l, uint32_t id, uint32_t below) {
+    for (; id != NONE && id != below; id = l->spots[id].folder)
+        if (*name_of(l, id).at == '.') return true;
+    return false;
+}
+
 static bool allows(const only *o, const view *v, uint32_t id) {
     const list *l = v->list;
     return !is_gone(l, id) && (o->kind < 0 || o->kind == l->kinds[id]) && (!o->min_size || size_of(l, id) >= o->min_size) &&
@@ -214,7 +221,8 @@ static bool allows(const only *o, const view *v, uint32_t id) {
            (!o->since || (modified(l, id) && modified(l, id) >= o->since)) &&
            (!o->before || (modified(l, id) && modified(l, id) < o->before)) &&
            (!o->no_programs || standing(v, id) < PROGRAMS) &&
-           (o->directly ? l->spots[id].folder == o->below : o->below == NONE || is_below(v, id, o->below));
+           (o->directly ? l->spots[id].folder == o->below : o->below == NONE || is_below(v, id, o->below)) &&
+           (!o->no_hidden || !is_hidden(l, id, o->below));
 }
 
 /* Where its name is. */
@@ -1519,7 +1527,7 @@ static finds one_for_each(run *r, const question *q, const finds *all) {
             /* Nobody means the folder that an app came in. */
             bool is_it = it.id != folder && is_app(r->v->list, it.id);
             if (is_it) ADD(r->in, &first, it);
-            if (allows(&r->only, r->v, folder)) ADD(r->in, &first, (found){it.cost, folder});
+            ADD(r->in, &first, (found){it.cost, folder});
             *many = is_it ? 2 : 1;
             if (is_it) continue;
         }
@@ -1608,23 +1616,27 @@ static void only_likely(finds *all) {
 }
 
 /* What programs keep for themselves is an answer when there is no other. */
-static void without_programs(const view *v, finds *all) {
+static void leave_out(const view *v, finds *all, const only *o) {
     uint32_t n = 0;
     for (uint32_t i = 0; i < all->n; i++)
+        if (!o->no_hidden || !is_hidden(v->list, all->at[i].id, o->below)) all->at[n++] = all->at[i];
+    all->n = n, n = 0;
+    for (uint32_t i = 0; i < all->n && o->no_programs; i++)
         if (standing(v, all->at[i].id) < PROGRAMS) all->at[n++] = all->at[i];
     if (n) all->n = n;
 }
 
 /* The best `most` of what was probably meant, as it is shown. With nothing typed, all that is left. */
 static finds search(arena *a, const view *v, const question *q, only o, size_t most, effort *e) {
-    bool no_programs = o.no_programs;
-    o.no_programs = false;
+    /* Only the best are looked at for these, as each takes a walk up to the top. */
+    only later = o;
+    o.no_programs = o.no_hidden = false;
     /* The first ones are the same however many are wanted. */
     run r = found_for(a, v, q, o, max_of(most, LOOKED_AT), e);
     finds all = in_order(&r.top, a);
     show_in_order(a, v->list, &all);
     all = one_for_each(&r, q, &all);
-    if (no_programs) without_programs(v, &all);
+    leave_out(v, &all, &later);
     if (o.likely) only_likely(&all);
     all.n = (uint32_t)min_of(all.n, most);
     return all;

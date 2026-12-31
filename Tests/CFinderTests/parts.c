@@ -249,6 +249,22 @@ static void test_mac(void) {
     CHECK(!is_number(str_of("20240131")) && !is_number(str_of("decade90")) && !is_number(str_of("2024-01-31")));
 }
 
+static void test_hidden(void) {
+    world w = world_of(list_of("Users/sam/.ssh/config|Users/sam/work/config.txt|Users/sam/work/.env|Applications/A.app/Contents/config"));
+    only seen = ANY;
+    seen.no_hidden = seen.no_programs = true;
+    const char *all = ask_for(&w, "config", seen, 100);
+    CHECK(strstr(all, "config.txt") && !strstr(all, ".ssh") && !strstr(all, "A.app"));
+    CHECK(!strstr(ask_for(&w, "env", seen, 100), ".env"));
+    /* What is searched itself may be hidden. */
+    arena a = {0};
+    CHECK(find_path(w.view, &(trail){0}, str_of("/Users/sam/.ssh"), &seen.below));
+    CHECK(strstr(ask_for(&w, "config", seen, 100), ".ssh/config") && allows(&seen, w.view, 0) == false);
+    drop(&a), end_world(&w);
+    CHECK(finder_is_programs("/Users/sam/Library/Caches") && finder_is_programs("/usr/bin") && finder_is_programs("/Applications/A.app/Contents/"));
+    CHECK(!finder_is_programs("/") && !finder_is_programs("/Applications") && !finder_is_programs("/Users/sam/Library/Mobile Documents/x"));
+}
+
 /* What was tried out by people who hadn't seen any of this. */
 static void test_meant(void) {
     FIRST_OF("Code/harbor/harbor.conf|Code/harbor/src/main.rs", "harb", "Code/harbor");
@@ -1396,7 +1412,7 @@ static void test_damage(uint64_t first, uint64_t rounds) {
 int main(int n, char **a) {
     CHECK(n > 2 && realpath(a[1], here));
     uint64_t rounds = n > 3 ? strtoull(a[3], NULL, 10) : 0, first = n > 4 ? strtoull(a[4], NULL, 10) : 0;
-    if (!strcmp(a[2], "fixed")) test_likely(), test_mac(), test_meant(), test_used(), test_words(), test_zeros(), test_letters(), test_marks(), test_around(), test_held_up(), test_unlisted(), test_started_again(), test_allowed(), test_limits();
+    if (!strcmp(a[2], "fixed")) test_likely(), test_mac(), test_hidden(), test_meant(), test_used(), test_words(), test_zeros(), test_letters(), test_marks(), test_around(), test_held_up(), test_unlisted(), test_started_again(), test_allowed(), test_limits();
     else if (!strcmp(a[2], "random")) test_random(first, rounds);
     else if (!strcmp(a[2], "follow")) test_follow(first, rounds);
     else if (!strcmp(a[2], "damage")) test_damage(first, rounds);

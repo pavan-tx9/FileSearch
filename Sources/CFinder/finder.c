@@ -857,9 +857,19 @@ static bool read_filter(arena *a, const view *v, str root, const finder_filter *
         below = root;
     }
     if (!find_below(a, v, below, &o->below)) return false;
-    o->likely = filter && filter->likely;
+    o->likely = filter && filter->likely, o->no_hidden = filter && filter->no_hidden;
     o->no_programs = filter && filter->no_programs && !is_programs(v->list, o->below);
     return true;
+}
+
+bool finder_is_programs(const char *folder) {
+    inside in = AT_THE_TOP;
+    for (const char *at = folder; at && *at;) {
+        size_t n = strcspn(at, "/");
+        if (n) in = step_inside(in, (str){at, n}, what_it_says((str){at, n}));
+        at += n + (at[n] == '/');
+    }
+    return in.cost >= PROGRAMS;
 }
 
 /* The first ones of these are looked at again, for their sizes. */

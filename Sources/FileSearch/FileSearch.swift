@@ -66,13 +66,16 @@ public final class FileSearch: @unchecked Sendable {
         public var hasPrograms = true
         /// Only what is about as likely to be meant as the likeliest, for a list that is short because it knows.
         public var isLikely = false
+        /// Also what is hidden, or in something hidden, further down than `below`.
+        public var hasHidden = true
         public init(
             below: URL? = nil, kind: Kind? = nil, minimumSize: Int = 0, maximumSize: Int? = nil, changedSince: Date? = nil,
-            unchangedSince: Date? = nil, directly: Bool = false, hasPrograms: Bool = true, isLikely: Bool = false
+            unchangedSince: Date? = nil, directly: Bool = false, hasPrograms: Bool = true, isLikely: Bool = false,
+            hasHidden: Bool = true
         ) {
             (self.below, self.kind, self.minimumSize, self.maximumSize) = (below, kind, minimumSize, maximumSize)
             (self.changedSince, self.unchangedSince, self.directly) = (changedSince, unchangedSince, directly)
-            (self.hasPrograms, self.isLikely) = (hasPrograms, isLikely)
+            (self.hasPrograms, self.isLikely, self.hasHidden) = (hasPrograms, isLikely, hasHidden)
         }
     }
 
@@ -251,6 +254,9 @@ public final class FileSearch: @unchecked Sendable {
     /// The user opened this. What is used is put first.
     public func opened(_ url: URL) { finder_opened(finder, url.path) }
 
+    /// Whether what is in this folder is something that programs keep for themselves, see `Filter`. The path alone says so.
+    public static func isPrograms(_ folder: String) -> Bool { finder_is_programs(folder) }
+
     /// Forgets what was opened so far.
     public func forgetOpened() { finder_forget_opened(finder) }
 
@@ -366,6 +372,7 @@ public final class FileSearch: @unchecked Sendable {
         only.directly = filter.directly ? 1 : 0
         only.no_programs = filter.hasPrograms ? 0 : 1
         only.likely = filter.isLikely ? 1 : 0
+        only.no_hidden = filter.hasHidden ? 0 : 1
         only.stop = UnsafePointer(stop?.flag)
         only.kind = filter.kind?.rawValue ?? 0
         only.min_size = UInt64(max(filter.minimumSize, 0))
