@@ -115,30 +115,39 @@ With Full Disk Access, everything is searched without that. An app in the sandbo
 
 | Library | Came first | In the first ten | Time |
 |---|---|---|---|
-| **FileSearch** | **92** | **97** | **0.03 ms** |
-| [fsearch](https://github.com/noahdunnagan/fsearch) | 83 | 92 | 0.08 ms |
-| [skim](https://github.com/skim-rs/skim) | 79 | 94 | 45 ms |
-| [fzf](https://github.com/junegunn/fzf) | 78 | 89 | 13 ms |
-| [nucleo](https://github.com/helix-editor/nucleo) | 78 | 88 | 3.4 ms |
-| [fzy](https://github.com/jhawthorn/fzy) | 69 | 78 | 1.5 ms |
-| [frizbee](https://github.com/saghen/frizbee) | 68 | 86 | 3.5 ms |
-| [fff](https://github.com/dmtrKovalenko/fff) | 65 | 85 | 5.9 ms |
+| **FileSearch** 1.3.7 | **89** | **97** | **0.02 ms** |
+| [fsearch](https://github.com/noahdunnagan/fsearch) 0.2.2 | 77 | 88 | 0.19 ms |
+| [skim](https://github.com/skim-rs/skim) 6.0.1 | 69 | 80 | 30 ms |
+| [fzf](https://github.com/junegunn/fzf) 0.77.0 | 68 | 82 | 17 ms |
+| [nucleo](https://github.com/helix-editor/nucleo) 0.5.0 | 68 | 81 | 5.2 ms |
+| [frizbee](https://github.com/saghen/frizbee) 0.13.0 | 59 | 72 | 4.0 ms |
+| [fzy](https://github.com/jhawthorn/fzy) 1.1 | 50 | 63 | 1.1 ms |
+| [fff](https://github.com/dmtrKovalenko/fff) 0.12.1 | 50 | 72 | 9.1 ms |
 
 A screen draws a new picture about every 16 ms, so anything quicker than that feels instant.
 
-These are 625 searches on made-up computers of 160,000 to 340,000 files, set up by the author of FileSearch, with a version shortly before 1.0.0. Most of the others are made to search any list of text and know nothing about files.
+Measured on 31 December 2026 with 1,020 searches on three made-up computers of 130,000 to 205,000 files. Don't make too much of it:
 
-**What does it cost?** With 200,000 files on an ordinary desktop (Linux, Intel Core i5-14400):
+- The author of FileSearch set this up. The searches were written by AI agents that didn't know how FileSearch works, and it was tuned on others. One later change was checked against these, too.
+- Most of the others are made to search any list of text and know nothing about files. fzy takes a space as a letter to find, and fff leaves out hidden files.
+- For skim, fzf, nucleo and frizbee two settings were tried, and the better one counts.
+- fsearch is made for the Mac. Only its search ran here, on Linux, without the part for Apple's chips, so it may be faster on a Mac.
+- FileSearch uses one processor core for a search. Most of the others use all of them, here 16.
+
+**What does it cost?** With 130,000 to 205,000 files on an ordinary desktop (Linux, Intel Core i5-14400):
 
 | What | How much |
 |---|---|
-| Slowest search of 403 | 1.4 ms |
-| Reading the disk the first time | about 0.4 seconds, longer right after the computer starts |
-| Starting again later | 0.05 seconds |
-| Memory while someone searches | 37 MB |
-| Memory the rest of the time | 9 MB |
+| Slowest search of 1,020 | 1.3 ms |
+| A search after a pause, as between two letters | 1 to 2 ms on average, 5 ms at most |
+| Reading the disk the first time | about 0.1 seconds, longer right after the computer starts |
+| Starting again later | 0.08 seconds |
+| Memory while someone searches | 20 to 34 MB |
+| Memory the rest of the time | 3 to 5 MB |
 
-On a Mac with 2.4 million files, three searches took 0.4 to 2 ms. It used 166 MB while someone searched, 191 MB with folder sizes, and 2.5 MB the rest of the time. `Tests/Ranking/run.sh` measures FileSearch again.
+Version 1.0.0 was measured on a Mac with 2.4 million files, too: three searches took 0.4 to 2 ms. It used 166 MB while someone searched, 191 MB with folder sizes, and 2.5 MB the rest of the time.
+
+`Tests/Ranking/run.sh` measures FileSearch again, with 1,423 other searches that it was tuned on. There the right file comes first in 93 of 100, and is in the first ten in 98.
 
 ## Try it
 
