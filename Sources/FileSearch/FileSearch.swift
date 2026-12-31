@@ -61,14 +61,18 @@ public final class FileSearch: @unchecked Sendable {
         /// Only what is right in `below`, and nothing further down.
         public var directly = false
         /// Also what programs keep for themselves: what is inside of an app, in a Library, in the folders of the system, or
-        /// among dependencies and caches. It comes after everything else. In such a folder it is always found.
+        /// among dependencies and caches. It comes after everything else. Without it, a search still finds it if there is
+        /// nothing else, and in such a folder.
         public var hasPrograms = true
+        /// Only what is about as likely to be meant as the likeliest, for a list that is short because it knows.
+        public var isLikely = false
         public init(
             below: URL? = nil, kind: Kind? = nil, minimumSize: Int = 0, maximumSize: Int? = nil, changedSince: Date? = nil,
-            unchangedSince: Date? = nil, directly: Bool = false, hasPrograms: Bool = true
+            unchangedSince: Date? = nil, directly: Bool = false, hasPrograms: Bool = true, isLikely: Bool = false
         ) {
             (self.below, self.kind, self.minimumSize, self.maximumSize) = (below, kind, minimumSize, maximumSize)
-            (self.changedSince, self.unchangedSince, self.directly, self.hasPrograms) = (changedSince, unchangedSince, directly, hasPrograms)
+            (self.changedSince, self.unchangedSince, self.directly) = (changedSince, unchangedSince, directly)
+            (self.hasPrograms, self.isLikely) = (hasPrograms, isLikely)
         }
     }
 
@@ -361,6 +365,7 @@ public final class FileSearch: @unchecked Sendable {
         var only = finder_filter()
         only.directly = filter.directly ? 1 : 0
         only.no_programs = filter.hasPrograms ? 0 : 1
+        only.likely = filter.isLikely ? 1 : 0
         only.stop = UnsafePointer(stop?.flag)
         only.kind = filter.kind?.rawValue ?? 0
         only.min_size = UInt64(max(filter.minimumSize, 0))

@@ -108,8 +108,11 @@ typedef struct {
     /* Not 0: only what is right in `below`, and nothing further down. */
     int32_t directly;
     /* Not 0: not what programs keep for themselves, as what is inside of an app, in a Library, in the folders of the system,
-     * or among dependencies and caches. All that comes last anyway. If `below` is such a folder, this means nothing. */
+     * or among dependencies and caches. All that comes last anyway. A search still finds it if there is nothing else, and if
+     * `below` is such a folder, this means nothing. */
     int32_t no_programs;
+    /* Not 0: only what is about as likely to be meant as the likeliest, for a list that is short because it knows. */
+    int32_t likely;
 } finder_filter;
 
 /* Nobody needs that search any more. From any thread. */

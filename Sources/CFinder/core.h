@@ -73,9 +73,9 @@ enum { SMALLEST_PIECE = 8 << 10, LARGE_PIECE = 64 << 10 };
 
 static void *take(arena *a, size_t size) {
     size = (max_of(size, 1) + 15) & ~(size_t)15;
-    if (size > (size_t)(a->end - a->at)) {
-        /* Whatever is large has a piece of its own. */
-        bool alone = size >= LARGE_PIECE / 2;
+    /* Whatever is large has a piece of its own, and that one is all zeros. */
+    bool alone = size >= LARGE_PIECE / 2;
+    if (alone || size > (size_t)(a->end - a->at)) {
         size_t all = a->last ? min_of(2 * a->last->size, 16 * LARGE_PIECE) : SMALLEST_PIECE;
         all = alone ? size + sizeof(piece) : max_of(all, 2 * size);
         piece *new = all >= LARGE_PIECE ? pages(all) : must(malloc(all));

@@ -230,6 +230,13 @@ static void test_mac(void) {
     all = ask_for(&w, "de", theirs, 100);
     CHECK(strstr(all, "Desktop") && strstr(all, "de.rs") && strstr(all, "delta.txt"));
     CHECK(!strstr(all, "usr") && !strstr(all, "Contents") && !strstr(all, "Logs") && !strstr(all, "Support"));
+    CHECK(strstr(ask_for(&w, "de5c", theirs, 100), "de5c1690"));
+    /* A list that is short because it knows: "delta" is all that was meant, and an extension isn't. */
+    CHECK(strstr(ask(&w, "delta"), "delta.txt"));
+    only sure = ANY;
+    sure.likely = true;
+    all = ask_for(&w, "safari", sure, 100);
+    CHECK(strstr(all, "Safari.app") && !strstr(all, "Contents"));
     arena a = {0};
     uint32_t id;
     CHECK(find_path(w.view, &(trail){0}, str_of("/Applications/Quiz.app/Contents"), &id) && is_programs(w.list, id));
@@ -422,6 +429,17 @@ static void test_words(void) {
     w = world_of(list_of("s/Shot 022.png|s/Shot 100.png|s/Shot 036.png|s/Shot 009.png|s/Shot 010.png"));
     IS(&w, "shot", "s/Shot 009.png|s/Shot 010.png|s/Shot 022.png|s/Shot 036.png|s/Shot 100.png");
     end_world(&w);
+}
+
+/* Zeros are zeros, also if there is room for them in what was used for something else. */
+static void test_zeros(void) {
+    arena a = {0};
+    take(&a, 11000), take(&a, 11000);
+    CHECK((size_t)(a.end - a.at) >= LARGE_PIECE / 2);
+    memset(a.at, 0xA5, (size_t)(a.end - a.at));
+    const char *all = take_zeros(&a, LARGE_PIECE / 2);
+    for (size_t i = 0; i < LARGE_PIECE / 2; i++) CHECK(!all[i]);
+    drop(&a);
 }
 
 static void test_letters(void) {
@@ -1378,7 +1396,7 @@ static void test_damage(uint64_t first, uint64_t rounds) {
 int main(int n, char **a) {
     CHECK(n > 2 && realpath(a[1], here));
     uint64_t rounds = n > 3 ? strtoull(a[3], NULL, 10) : 0, first = n > 4 ? strtoull(a[4], NULL, 10) : 0;
-    if (!strcmp(a[2], "fixed")) test_likely(), test_mac(), test_meant(), test_used(), test_words(), test_letters(), test_marks(), test_around(), test_held_up(), test_unlisted(), test_started_again(), test_allowed(), test_limits();
+    if (!strcmp(a[2], "fixed")) test_likely(), test_mac(), test_meant(), test_used(), test_words(), test_zeros(), test_letters(), test_marks(), test_around(), test_held_up(), test_unlisted(), test_started_again(), test_allowed(), test_limits();
     else if (!strcmp(a[2], "random")) test_random(first, rounds);
     else if (!strcmp(a[2], "follow")) test_follow(first, rounds);
     else if (!strcmp(a[2], "damage")) test_damage(first, rounds);

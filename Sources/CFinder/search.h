@@ -61,7 +61,7 @@ typedef struct {
     /* Changed at this moment or later, and before that one, and it is known when it was. 0 if that doesn't matter. */
     int64_t since, before;
     /* And nothing that is further down than right in `below`, nor what programs keep for themselves. */
-    bool directly, no_programs;
+    bool directly, no_programs, likely;
 } only;
 
 typedef struct {
@@ -1595,13 +1595,37 @@ static finds search_only(arena *a, const view *v, const question *q, only o, siz
 /* So many are looked at, so that a folder with hundreds of things of one name leaves room for others. */
 enum { LOOKED_AT = 500 };
 
+/* What costs so much more than the best is nothing that anybody meant. Measured: nothing that was looked for is lost once
+ * all is typed, and four of five rows go that nobody had a use for. */
+enum { UNLIKELY = 120 };
+
+static void only_likely(finds *all) {
+    uint32_t best = NONE, n = 0;
+    for (uint32_t i = 0; i < all->n; i++) best = min_of(best, all->at[i].cost);
+    for (uint32_t i = 0; i < all->n; i++)
+        if (all->at[i].cost - best <= UNLIKELY) all->at[n++] = all->at[i];
+    all->n = n;
+}
+
+/* What programs keep for themselves is an answer when there is no other. */
+static void without_programs(const view *v, finds *all) {
+    uint32_t n = 0;
+    for (uint32_t i = 0; i < all->n; i++)
+        if (standing(v, all->at[i].id) < PROGRAMS) all->at[n++] = all->at[i];
+    if (n) all->n = n;
+}
+
 /* The best `most` of what was probably meant, as it is shown. With nothing typed, all that is left. */
 static finds search(arena *a, const view *v, const question *q, only o, size_t most, effort *e) {
+    bool no_programs = o.no_programs;
+    o.no_programs = false;
     /* The first ones are the same however many are wanted. */
     run r = found_for(a, v, q, o, max_of(most, LOOKED_AT), e);
     finds all = in_order(&r.top, a);
     show_in_order(a, v->list, &all);
     all = one_for_each(&r, q, &all);
+    if (no_programs) without_programs(v, &all);
+    if (o.likely) only_likely(&all);
     all.n = (uint32_t)min_of(all.n, most);
     return all;
 }

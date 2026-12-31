@@ -857,6 +857,7 @@ static bool read_filter(arena *a, const view *v, str root, const finder_filter *
         below = root;
     }
     if (!find_below(a, v, below, &o->below)) return false;
+    o->likely = filter && filter->likely;
     o->no_programs = filter && filter->no_programs && !is_programs(v->list, o->below);
     return true;
 }
