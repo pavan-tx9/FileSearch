@@ -1514,9 +1514,19 @@ static uint32_t whole_answer(run *r, const question *q, uint32_t folder, map *se
     return *map_at(seen, folder, NULL) = answer;
 }
 
+/* Whether its own name has something of what was typed, and not just a folder above. */
+static bool names_some(run *r, const question *q, uint32_t id) {
+    uint32_t name;
+    const table *t = names_of(r->v, id, &name);
+    for (uint32_t i = 0; i < q->wanted.n; i++)
+        for (uint32_t w = 0; w < q->wanted.at[i].n; w++)
+            if (in_name(t, q->wanted.at[i].at + w, name) != NONE) return true;
+    return false;
+}
+
 /* A folder that is what was typed is one answer, with all that is in it: whoever sees it has found the rest, too. So it comes
- * first, then the best thing in it, and all others in there come after whatever else was found. But for apps: nobody goes
- * through "Applications" for "App Store". */
+ * first, then the best thing in it, and all others in there come after whatever else was found. A short list only has those
+ * that are called so themselves. But for apps: nobody goes through "Applications" for "App Store". */
 static finds one_for_each(run *r, const question *q, const finds *all) {
     known *k = TAKE(r->in, known, q->wanted.n);
     for (uint32_t i = 0; i < q->wanted.n; i++) k[i] = new_known(r->in, r->only.below);
@@ -1535,7 +1545,7 @@ static finds one_for_each(run *r, const question *q, const finds *all) {
             *many = is_it ? 2 : 1;
             if (is_it) continue;
         }
-        if (it.id == folder) continue;
+        if (it.id == folder || (many && r->only.likely && !names_some(r, q, it.id))) continue;
         if (!many || ++*many == 2 || is_app(r->v->list, it.id)) ADD(r->in, &first, it);
         else ADD(r->in, &rest, it);
     }

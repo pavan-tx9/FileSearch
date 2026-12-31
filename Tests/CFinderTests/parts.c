@@ -285,6 +285,13 @@ static void test_meant(void) {
     FIRST_OF("usr/share/terminfo/v/vscode|Applications/Visual Studio Code.app/", "vscode", "Applications/Visual Studio Code.app");
     FIRST_OF("Applications/iTerm.app/|System/Applications/Utilities/Terminal.app/", "term", "System/Applications/Utilities/Terminal.app");
     FIRST_OF("Applications/Zed.app/|Applications/Arc.app/|Users/sam/code/app/", "app", "Applications");
+    /* What is only in a folder that is called so is found with it. */
+    world inside = world_of(list_of("Users/sam/Kitchen/Paint.md|Users/sam/Kitchen/Kitchen plan.pdf|Users/sam/a.txt"));
+    only sure = ANY;
+    sure.likely = true;
+    CHECK(strstr(ask_for(&inside, "kitch", ANY, 100), "Paint") && !strstr(ask_for(&inside, "kitch", sure, 100), "Paint"));
+    CHECK(strstr(ask_for(&inside, "kitch", sure, 100), "Kitchen plan") && strstr(ask_for(&inside, "kitch paint", sure, 100), "Paint"));
+    end_world(&inside);
     /* The folder of all apps isn't the answer for one that is called so. */
     world many = world_of(list_of("Applications/Zed.app/|System/Applications/App Store.app/|System/Applications/Apps.app/|Applications/Arc.app/|Users/sam/x/app.txt"));
     const char *apps = ask(&many, "app");
@@ -939,10 +946,11 @@ static void test_follow(uint64_t first, uint64_t rounds) {
                 CHECK(follow(&w, &r) != CANT_TELL);
             }
             CHECK(are_alike_now(w.list, l, true));
-            /* And it is searched like one that was made from nothing. */
+            /* And it is searched like one that was made from nothing, but for words with a mistake in them, which new names are looked
+             * through for more closely. */
             world old = {.list = w.list, .view = f.view};
             world new = {.list = l, .view = new_view(l, how_many(l), (int64_t)clock_now(), &(openings){0})};
-            const char *typed[] = {"main", "src b", "innre", "!a", "other 1", "me", "view/test"};
+            const char *typed[] = {"main", "src b", "innre", "!a", "other 1", "'me", "view/test"};
             for (int i = 0; i < 7; i++) {
                 question q;
                 read_question(&new.in, typed[i], &q);

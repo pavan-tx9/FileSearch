@@ -49,7 +49,7 @@ struct finder {
     void *context;
     pthread_t thread;
 
-    /* Whoever changes what is saved of what was opened. Never taken by who has the lock. */
+    /* Whoever takes what was opened and saves it, or forgets it. Never taken by who has the lock. */
     pthread_mutex_t writing;
     pthread_mutex_t lock;
     pthread_cond_t wake;
@@ -144,6 +144,8 @@ static str in_full(arena *a, const char *path) {
 /* Takes what was opened since, and writes it down if there is a store. Nobody waits for that. */
 static openings take_opened(finder *f, arena *in) {
     arena a = {0};
+    /* From here on, or what is forgotten meanwhile would be written once more. */
+    pthread_mutex_lock(&f->writing);
     pthread_mutex_lock(&f->lock);
     openings new = f->opened;
     *in = f->opened_in, f->opened_in = (arena){0};
@@ -156,8 +158,7 @@ static openings take_opened(finder *f, arena *in) {
         name.n = (size_t)(path.at + path.n - name.at);
         if (name.n) new.at[i].path = joined(in, in_full(&a, copy_of(&a, (str){path.at, path.n - name.n})), name.at);
     }
-    if (!f->store || !new.n) return drop(&a), new;
-    pthread_mutex_lock(&f->writing);
+    if (!f->store || !new.n) return pthread_mutex_unlock(&f->writing), drop(&a), new;
     openings all = load_opened(f, &a);
     for (uint32_t i = 0; i < new.n; i++) ADD(&a, &all, new.at[i]);
     uint32_t from = all.n > MOST_OPENED ? all.n - MOST_OPENED : 0;
