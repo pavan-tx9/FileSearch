@@ -303,6 +303,7 @@ static uint32_t standing_of(const habits *h, uint32_t id, inside in, uint16_t sa
     bool at_home = folder && in.where == AT_HOME, library = at_home && same_letters(name_of(l, id), "library");
     bool usual = (at_home && is_one_of(name_of(l, id), USUAL)) ||
                  (folder && in.where == AT_TOP && same_letters(name_of(l, id), "applications"));
+    if (in.where == AT_TOP && says & IS_SYSTEM) cost += SYSTEM;
     if (!folder && !app) cost += A_FILE + (says & IS_NOISE ? NOISE : says & IS_TEST ? TESTS : 0);
     else if (says & IS_JUNK && !app) cost += A_FOLDER + JUNK / 2;
     else if (says & IS_PACKAGE) cost += app ? 0 : A_FILE;
