@@ -1475,62 +1475,57 @@ static void search_all(run *r, const words *all) {
     what_is_inside(r);
 }
 
-/* A folder that is called what was typed comes before what is in it, unless that fits much better. Nobody looks at more
- * than the first ones. */
-enum { LOOKED_AT = 100 };
-static void folders_first(const view *v, const question *q, finds *all) {
-    const word *w = q->wanted.n == 1 && q->wanted.at->n == 1 ? q->wanted.at->at : NULL;
-    if (!w || !w->ways.n || !w->ways.at->n || !is_only_name(w)) return;
-    str typed = typed_text(w);
-    for (uint32_t i = 1; i < all->n && i < LOOKED_AT; i++) {
-        found it = all->at[i];
-        uint32_t name, to = 0;
-        if (v->list->kinds[it.id] != FOLDER) continue;
-        const table *t = names_of(v, it.id, &name);
-        str text = folded_name(t, name);
-        if (text.n < typed.n || memcmp(text.at, typed.at, typed.n)) continue;
-        while (to < i && !(it.cost - all->at[to].cost <= FOLDER_FIRST && is_below(v, all->at[to].id, it.id))) to++;
-        if (to == i) continue;
-        it.cost = all->at[to].cost - (all->at[to].cost > 0);
-        while (to && by_find(all->at + to - 1, &it) > 0) to--;
-        memmove(all->at + to + 1, all->at + to, (i - to) * sizeof(found));
-        all->at[to] = it;
+/* ---- One answer for each folder ---- */
+
+static bool is_app(const list *l, uint32_t id) { return l->kinds[id] == FOLDER && what_it_says(name_of(l, id)) & IS_APP; }
+
+/* Whether a folder has all of the words, one of them at the start of a word in its own name, and which of the folders from
+ * this one up is the uppermost that has. NONE if none does. */
+static uint32_t whole_answer(run *r, const question *q, uint32_t folder, map *seen, known *k) {
+    const view *v = r->v;
+    if (folder == NONE) return NONE;
+    bool is_new;
+    uint32_t *at = map_at(seen, folder, &is_new);
+    if (!is_new) return *at;
+    uint32_t answer = whole_answer(r, q, v->list->spots[folder].folder, seen, k), name;
+    const table *t = names_of(v, folder, &name);
+    for (uint32_t i = 0; answer == NONE && i < q->wanted.n; i++) {
+        const words *all = q->wanted.at + i;
+        if (!all->n || !spend(r->effort, work_of(all))) continue;
+        uint32_t *here = in_name_each(r, all, t, name, NULL);
+        bool starts = false;
+        for (uint32_t w = 0; w < all->n; w++) starts |= here[w] < INSIDE && all->at[w].ways.at->n;
+        if (starts && total(r, all, here, folder, false, k + i) != NONE) answer = folder;
     }
+    return *map_at(seen, folder, NULL) = answer;
 }
 
-/* What was found below a folder that has all of the words itself. */
-typedef struct {
-    uint32_t cost, first, many;
-} fitting;
-
-/* A folder that has all the words comes before what is in it once that is a few things: each of them may be called the same,
- * so the folder may not even be among the best by itself. One alone, as a film in a folder of its own, is most likely what
- * was meant. */
-static void folders_of(run *r, const words *all) {
-    if (!all->n || (all->n == 1 && (!is_only_name(all->at) || !all->at->ways.at->n))) return;
-    const view *v = r->v;
-    known *k = &r->spare;
-    finds some = in_order(&r->top, r->in);
-    map seen = {.in = r->in};
-    MANY(fitting) fit = {0};
-    uint32_t *here = TAKE(r->in, uint32_t, all->n), each = work_of(all), name;
-    uint32_t most = all->n > 1 ? FOLDERS_FIRST : FOLDER_FIRST;
-    for (uint32_t i = 0; i < some.n && i < LOOKED_AT; i++) {
-        found it = some.at[i];
-        for (uint32_t up = v->list->spots[it.id].folder; up != NONE && spend(r->effort, 1); up = v->list->spots[up].folder) {
-            bool is_new;
-            uint32_t *at = map_at(&seen, up, &is_new);
-            if (is_new) {
-                const table *t = names_of(v, up, &name);
-                uint32_t cost = spend(r->effort, each) ? total(r, all, in_name_each(r, all, t, name, here), up, false, k) : NONE;
-                *at = fit.n;
-                ADD(r->in, &fit, (fitting){cost == NONE ? NONE : cost + length_cost(t, name) + standing(v, up), it.cost, 0});
-            }
-            fitting *f = fit.at + *at;
-            if (++f->many == A_FEW && f->cost != NONE && f->cost <= f->first + most) put(&r->top, f->first - (f->first > 0), up);
+/* A folder that is what was typed is one answer, with all that is in it: whoever sees it has found the rest, too. So it comes
+ * first, then the best thing in it, and all others in there come after whatever else was found. */
+static finds one_for_each(run *r, const question *q, const finds *all) {
+    known *k = TAKE(r->in, known, q->wanted.n);
+    for (uint32_t i = 0; i < q->wanted.n; i++) k[i] = new_known(r->in, r->only.below);
+    map seen = {.in = r->in}, shown = {.in = r->in};
+    finds first = {0}, rest = {0};
+    for (uint32_t i = 0; i < all->n; i++) {
+        found it = all->at[i];
+        uint32_t folder = whole_answer(r, q, r->v->list->kinds[it.id] == FOLDER ? it.id : r->v->list->spots[it.id].folder, &seen, k);
+        /* How many of the folder are there: itself, and one in it. */
+        uint32_t *many = folder == NONE ? NULL : map_at(&shown, folder, NULL);
+        if (many && !*many) {
+            /* Nobody means the folder that an app came in. */
+            bool is_it = it.id != folder && is_app(r->v->list, it.id);
+            if (is_it) ADD(r->in, &first, it);
+            ADD(r->in, &first, (found){it.cost, folder});
+            *many = is_it ? 2 : 1;
+            if (is_it) continue;
         }
+        if (it.id == folder) continue;
+        if (!many || ++*many == 2) ADD(r->in, &first, it);
+        else ADD(r->in, &rest, it);
     }
-    forget(k);
+    for (uint32_t i = 0; i < rest.n; i++) ADD(r->in, &first, rest.at[i]);
+    return first;
 }
 
 static run found_for(arena *a, const view *v, const question *q, only o, size_t most, effort *e) {
@@ -1539,23 +1534,6 @@ static run found_for(arena *a, const view *v, const question *q, only o, size_t 
     r.top = (top){.in = a, .most = most, .costs = {.in = a}};
     for (uint32_t i = 0; i < q->wanted.n; i++) search_all(&r, q->wanted.at + i);
     return r;
-}
-
-/* The same without a second look at the folders, for tests. */
-static finds search_only(arena *a, const view *v, const question *q, only o, size_t most, effort *e) {
-    run r = found_for(a, v, q, o, most, e);
-    return in_order(&r.top, a);
-}
-
-/* The best `most` of what was probably meant, with what each of them costs. With nothing typed, all that is left. */
-static finds search(arena *a, const view *v, const question *q, only o, size_t most, effort *e) {
-    /* The first ones are the same however many are wanted. */
-    run r = found_for(a, v, q, o, max_of(most, LOOKED_AT), e);
-    for (uint32_t i = 0; i < q->wanted.n; i++) folders_of(&r, q->wanted.at + i);
-    finds all = in_order(&r.top, a);
-    folders_first(v, q, &all);
-    all.n = (uint32_t)min_of(all.n, most);
-    return all;
 }
 
 /* Whatever the case, and with 2 before 10, but apps come first, and the later one of two versions. */
@@ -1603,6 +1581,26 @@ static void show_in_order(arena *a, const list *l, finds *all) {
             memcpy(all->at + from, room + from, (to - from) * sizeof(found));
         }
     }
+}
+
+/* The same without a look at the folders, for tests. */
+static finds search_only(arena *a, const view *v, const question *q, only o, size_t most, effort *e) {
+    run r = found_for(a, v, q, o, most, e);
+    return in_order(&r.top, a);
+}
+
+/* So many are looked at, so that a folder with hundreds of things of one name leaves room for others. */
+enum { LOOKED_AT = 500 };
+
+/* The best `most` of what was probably meant, as it is shown. With nothing typed, all that is left. */
+static finds search(arena *a, const view *v, const question *q, only o, size_t most, effort *e) {
+    /* The first ones are the same however many are wanted. */
+    run r = found_for(a, v, q, o, max_of(most, LOOKED_AT), e);
+    finds all = in_order(&r.top, a);
+    show_in_order(a, v->list, &all);
+    all = one_for_each(&r, q, &all);
+    all.n = (uint32_t)min_of(all.n, most);
+    return all;
 }
 
 /* ---- Making one ---- */

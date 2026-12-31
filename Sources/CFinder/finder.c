@@ -877,7 +877,6 @@ finder_results *finder_search(finder *f, const char *typed, const finder_filter 
         /* Whoever wants more waits longer. */
         e.left += (int64_t)min_of(most, v->n) * 16;
         finds all = search(&a, v, &q, o, most + 1, &e);
-        show_in_order(&a, v->list, &all);
         effort more = {MOST_EFFORT, e.stop, false};
         r = results_of(&a, v, &q, &all, min_of(all.n, most), e.cut_short, &more);
         note_shown(f, v, &all, r->n);

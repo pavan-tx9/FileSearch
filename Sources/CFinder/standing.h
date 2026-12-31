@@ -53,11 +53,6 @@ enum {
     NOISE = 18,
     A_FILE = 9,
     A_FOLDER = 28,
-    /* A folder that was found comes before what is in it, if that fits only so much better. */
-    FOLDER_FIRST = 30,
-    /* The same for one that has all of several words, and so many things in it that were found. */
-    FOLDERS_FIRST = 90,
-    A_FEW = 5,
     AGE = 9,
     /* For more with the same name. */
     COPY = 5,

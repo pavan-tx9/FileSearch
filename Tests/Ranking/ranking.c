@@ -48,7 +48,6 @@ int main(int n, char **arguments) {
         finds found = {0};
         effort e = {MOST_EFFORT, NULL, false};
         if (read_question(&a, line, &q)) found = search(&a, v, &q, (only){.below = NONE, .kind = -1}, 200, &e);
-        show_in_order(&a, l, &found);
         took += now() - from;
         uint32_t place = 0;
         for (; place < found.n && place < 10; place++) {
