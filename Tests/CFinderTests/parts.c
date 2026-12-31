@@ -299,6 +299,10 @@ static void test_meant(void) {
     /* That all of them end so doesn't count for much, but whoever types it finds them. */
     CHECK(strstr(apps, "Zed.app") > strstr(apps, "app.txt") && strstr(ask(&many, "zed.app"), "Zed.app") && strstr(ask(&many, ".app"), "Zed.app"));
     end_world(&many);
+    /* Every long name has some letters in it somewhere. */
+    world far = world_of(list_of("Dinner with the family, seen from the old pier, third try, the red boat in front.jpg|Applications/Visual Studio Code.app/"));
+    CHECK(!*ask(&far, "delete") && strstr(ask(&far, "vscd"), "Visual Studio Code"));
+    end_world(&far);
     world w = world_of(list_of("Users/sam/Documents/Portfolio links.md|Users/sam/Documents/Taxes/2024.pdf|opt/Documents/Taxes/|"
                                "Users/sam/Documents/other links.md"));
     IS(&w, "portfloio lniks", "Users/sam/Documents/Portfolio links.md");

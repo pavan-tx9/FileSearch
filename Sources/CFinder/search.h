@@ -1229,7 +1229,8 @@ static uint32_t pieces_cost(const table *t, str typed, uint32_t name) {
     return cost + (p.pieces + p.after + 2 * p.skipped) * PIECE / 2;
 }
 
-/* Letters in order, wherever they are. Nobody looks for junk that way. */
+/* Letters in order, wherever they are. Nobody looks for junk that way. Every long name has some letters somewhere, so not much
+ * may be left out before one that starts no word. */
 static uint32_t letters_cost(const table *t, str typed, uint32_t name, which those) {
     str text = folded_name(t, name);
     const char *end = text.at + text.n;
@@ -1238,15 +1239,17 @@ static uint32_t letters_cost(const table *t, str typed, uint32_t name, which tho
         bool begins = has_bit(t->begins, t->first[name] + (size_t)(start - text.at)), only_vowels = true;
         if (!begins && those == THE_LIKELY) continue;
         const char *at = start + 1;
-        uint32_t gaps = 0;
+        uint32_t gaps = 0, left_out = 0;
         for (size_t i = 1; i < typed.n; i++) {
             const char *next = memchr(at, typed.at[i], (size_t)(end - at));
             if (!next) return best;
             gaps += next > at;
+            if (!has_bit(t->begins, t->first[name] + (size_t)(next - text.at))) left_out += (uint32_t)(next - at);
             for (; at < next; at++) only_vowels = only_vowels && is_vowel((uint8_t)*at);
             at = next + 1;
         }
         uint32_t far = (uint32_t)((size_t)(at - start) - typed.n);
+        if (left_out > 2 * typed.n) continue;
         uint32_t cost = (only_vowels ? INITIALS : LETTERS) + (start == text.at ? 0 : begins ? AT_WORD : INSIDE) +
                         (gaps * 2 + far) * PIECE / 8;
         best = (uint32_t)min_of(best, cost);
