@@ -158,23 +158,26 @@ static openings take_opened(finder *f, arena *in) {
         name.n = (size_t)(path.at + path.n - name.at);
         if (name.n) new.at[i].path = joined(in, in_full(&a, copy_of(&a, (str){path.at, path.n - name.n})), name.at);
     }
+    char path[4096], half[4096];
     if (!f->store || !new.n) return pthread_mutex_unlock(&f->writing), drop(&a), new;
     openings all = load_opened(f, &a);
     for (uint32_t i = 0; i < new.n; i++) ADD(&a, &all, new.at[i]);
     uint32_t from = all.n > MOST_OPENED ? all.n - MOST_OPENED : 0;
     for (uint32_t i = from; i < all.n; i++)
         if (!all.at[i].path.n) from = i + 1;
+    make_store(f), in_store(f, "opened", path);
     size_t room = 1, n = 0;
     for (uint32_t i = from; i < all.n; i++) room += all.at[i].path.n + 24;
-    char *text = take(&a, room), path[4096], half[4096];
+    char *text = take(&a, room);
     for (uint32_t i = from; i < all.n; i++) {
         n += (size_t)snprintf(text + n, room - n, "%lld\t", (long long)all.at[i].at);
         memcpy(text + n, all.at[i].path.at, all.at[i].path.n), n += all.at[i].path.n;
         text[n++] = '\n';
     }
-    make_store(f), in_store(f, "opened", path);
-    int file = half_of(path, half, sizeof half);
+    /* Nothing is left of what was forgotten, not even an empty file. */
+    int file = n ? half_of(path, half, sizeof half) : -1;
     if (file >= 0) finish(file, path, half, write_all(file, text, n));
+    if (!n) unlink(path);
     pthread_mutex_unlock(&f->writing);
     drop(&a);
     return new;
@@ -226,11 +229,30 @@ static uint32_t root_now(const finder *f) { return number_of_root(f->root.at); }
 
 static void tell(finder *f);
 
-/* Has the list searched from now on, as it is now. */
+/* What was opened since. Whether all before was to be forgotten. */
+static bool add_opened(work *w) {
+    arena in;
+    openings new = take_opened(w->f, &in);
+    bool forgets = false;
+    for (uint32_t i = 0; i < new.n; i++) {
+        opening is = new.at[i];
+        if (!is.path.n) {
+            w->used.n = 0, forgets = true;
+            continue;
+        }
+        is.path.at = copy_of(&w->used_in, is.path);
+        ADD(&w->used_in, &w->used, is);
+    }
+    drop(&in);
+    return forgets;
+}
+
+/* Has the list searched from now on, as it is now. What is to be forgotten is in the names of the old one. */
 static void show_as(work *w, int state) {
     finder *f = w->f;
+    bool forgets = add_opened(w);
     int64_t at = (int64_t)clock_now();
-    view *old = f->view, *new = old && old->list == w->list ? renewed(old, at, &w->used) : NULL;
+    view *old = f->view, *new = old && old->list == w->list && !forgets ? renewed(old, at, &w->used) : NULL;
     if (!new) new = new_view(w->list, how_many(w->list), at, &w->used);
     new->is_part = f->reading;
     /* Someone asked how much is in a folder, and will again. */
@@ -504,13 +526,6 @@ static next wait_until(work *w, double soonest, double until, uint32_t allowed) 
         /* What was opened counts from the next search on. */
         if (f->opened.n) {
             pthread_mutex_unlock(&f->lock);
-            arena in;
-            openings new = take_opened(f, &in);
-            for (uint32_t i = 0; i < new.n; i++) {
-                new.at[i].path.at = copy_of(&w->used_in, new.at[i].path);
-                ADD(&w->used_in, &w->used, new.at[i]);
-            }
-            drop(&in);
             show(w);
             pthread_mutex_lock(&f->lock);
             continue;

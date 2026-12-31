@@ -384,10 +384,9 @@ static void test_used(void) {
     CHECK(!strcmp(first_used(USED("/b/notes.txt", "/c/d/notes.txt"), AGO(90, 1), 2), "c/d/notes.txt"));
     const char *b = "/b/notes.txt";
     CHECK(!strcmp(first_used(USED("/a/notes.txt", b, b, b), AGO(3, 3, 4, 5), 4), "b/notes.txt"));
-    /* A new habit wins over an old one, however often that was, and what was to be forgotten is. */
+    /* A new habit wins over an old one, however often that was. */
     const char *a = "/a/notes.txt";
     CHECK(!strcmp(first_used(USED(a, a, a, a, a, a, a, a, b, b), AGO(16, 16, 15, 15, 15, 14, 14, 14, 0, 0), 10), "b/notes.txt"));
-    CHECK(!strcmp(first_used(USED(b, b, "", "/c/d/notes.txt"), AGO(1, 1, 1, 1), 4), "c/d/notes.txt"));
     list *l = new_list();
     add(l, NONE, str_of("budget-old.xls"), (facts){PLAIN_FILE, 1, NOON - 900ll * DAY});
     add(l, NONE, str_of("budget-new.xls"), (facts){PLAIN_FILE, 1, NOON - DAY});

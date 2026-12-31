@@ -1393,7 +1393,7 @@ static void without_one(run *r, const words *all) {
 /* Little was found, so what is in the folders among it may help. */
 static void what_is_inside(run *r) {
     const view *v = r->v;
-    if (!has_few(r)) return;
+    if (!has_few(r) || r->only.likely) return;
     finds all = in_order(&r->top, r->in);
     for (uint32_t i = 0; i < all.n; i++) {
         uint32_t folder = all.at[i].id, own = standing(v, folder);
@@ -1681,8 +1681,7 @@ static uses find_used(arena *a, const view *v, const openings *opened) {
     trail way = {0};
     uint32_t id;
     for (uint32_t i = 0; i < opened->n; i++)
-        if (!opened->at[i].path.n) all.n = 0; /* all before was to be forgotten */
-        else if (find_path(v, &way, opened->at[i].path, &id) && id != NONE) ADD(a, &all, (use){id, opened->at[i].at});
+        if (find_path(v, &way, opened->at[i].path, &id) && id != NONE) ADD(a, &all, (use){id, opened->at[i].at});
     return all;
 }
 
@@ -1706,9 +1705,6 @@ static view *new_view(list *l, uint32_t n, int64_t now, const openings *opened) 
 static view *renewed(const view *old, int64_t now, const openings *opened) {
     uint32_t n = how_many(old->list), new = n - old->from;
     if (new > STALE) return NULL;
-    /* What is to be forgotten is in the old one. */
-    for (uint32_t i = 0; i < opened->n; i++)
-        if (!opened->at[i].path.n && opened->at[i].at >= old->made) return NULL;
     view *v = must(calloc(1, sizeof *v));
     *v = (view){.users = 1, .list = old->list, .names = old->names, .from = old->from, .n = n, .made = old->made};
     v->gone = gone_now(&v->in, v->list, n);
