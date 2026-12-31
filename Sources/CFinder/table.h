@@ -263,6 +263,8 @@ static void fold_part(void *of, size_t part) {
                 if (starts == from) ADD(&p->in, &p->begins, starts);
                 continue;
             }
+            /* Nobody is shown that an app ends so, or "app" would find them all. */
+            if (b == n && a && ends_with(name, ".app", 4)) continue;
             ADD(&p->in, &p->begins, starts);
             if (is_made_up(sorts + a, b - a, code)) {
                 ADD(&p->in, &p->made_up, (stretch){starts, ends});

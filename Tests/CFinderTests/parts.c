@@ -296,6 +296,8 @@ static void test_meant(void) {
     world many = world_of(list_of("Applications/Zed.app/|System/Applications/App Store.app/|System/Applications/Apps.app/|Applications/Arc.app/|Users/sam/x/app.txt"));
     const char *apps = ask(&many, "app");
     CHECK(strstr(apps, "App Store") && strstr(apps, "Apps.app") && strstr(apps, "App Store") < strstr(apps, "app.txt") && strstr(apps, "Apps.app") < strstr(apps, "app.txt"));
+    /* That all of them end so doesn't count for much, but whoever types it finds them. */
+    CHECK(strstr(apps, "Zed.app") > strstr(apps, "app.txt") && strstr(ask(&many, "zed.app"), "Zed.app") && strstr(ask(&many, ".app"), "Zed.app"));
     end_world(&many);
     world w = world_of(list_of("Users/sam/Documents/Portfolio links.md|Users/sam/Documents/Taxes/2024.pdf|opt/Documents/Taxes/|"
                                "Users/sam/Documents/other links.md"));

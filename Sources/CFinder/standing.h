@@ -298,8 +298,9 @@ static uint32_t standing_of(const habits *h, uint32_t id, inside in, uint16_t sa
     int64_t changed = modified(l, id);
     uint64_t days = changed > 0 ? (uint64_t)(h->now > changed ? h->now - changed : 0) / 86400 : 1 << 12;
     uint32_t age = (uint32_t)min_of((uint64_t)bits_in(days), 12);
-    uint32_t cost = in.cost + age * AGE / 2 + (says & IS_HIDDEN ? HIDDEN / 2 : 0);
     bool folder = l->kinds[id] == FOLDER, app = says & IS_APP && l->kinds[id] != PLAIN_FILE;
+    /* An app was changed when it was made, which says nothing about whether somebody wants it. */
+    uint32_t cost = in.cost + (app ? (uint32_t)min_of(age, 5) : age) * AGE / 2 + (says & IS_HIDDEN ? HIDDEN / 2 : 0);
     bool at_home = folder && in.where == AT_HOME, library = at_home && same_letters(name_of(l, id), "library");
     bool usual = (at_home && is_one_of(name_of(l, id), USUAL)) ||
                  (folder && in.where == AT_TOP && same_letters(name_of(l, id), "applications"));
