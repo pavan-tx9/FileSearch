@@ -1515,7 +1515,8 @@ static uint32_t whole_answer(run *r, const question *q, uint32_t folder, map *se
 }
 
 /* A folder that is what was typed is one answer, with all that is in it: whoever sees it has found the rest, too. So it comes
- * first, then the best thing in it, and all others in there come after whatever else was found. */
+ * first, then the best thing in it, and all others in there come after whatever else was found. But for apps: nobody goes
+ * through "Applications" for "App Store". */
 static finds one_for_each(run *r, const question *q, const finds *all) {
     known *k = TAKE(r->in, known, q->wanted.n);
     for (uint32_t i = 0; i < q->wanted.n; i++) k[i] = new_known(r->in, r->only.below);
@@ -1535,7 +1536,7 @@ static finds one_for_each(run *r, const question *q, const finds *all) {
             if (is_it) continue;
         }
         if (it.id == folder) continue;
-        if (!many || ++*many == 2) ADD(r->in, &first, it);
+        if (!many || ++*many == 2 || is_app(r->v->list, it.id)) ADD(r->in, &first, it);
         else ADD(r->in, &rest, it);
     }
     for (uint32_t i = 0; i < rest.n; i++) ADD(r->in, &first, rest.at[i]);

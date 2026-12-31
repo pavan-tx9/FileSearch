@@ -285,6 +285,11 @@ static void test_meant(void) {
     FIRST_OF("usr/share/terminfo/v/vscode|Applications/Visual Studio Code.app/", "vscode", "Applications/Visual Studio Code.app");
     FIRST_OF("Applications/iTerm.app/|System/Applications/Utilities/Terminal.app/", "term", "System/Applications/Utilities/Terminal.app");
     FIRST_OF("Applications/Zed.app/|Applications/Arc.app/|Users/sam/code/app/", "app", "Applications");
+    /* The folder of all apps isn't the answer for one that is called so. */
+    world many = world_of(list_of("Applications/Zed.app/|System/Applications/App Store.app/|System/Applications/Apps.app/|Applications/Arc.app/|Users/sam/x/app.txt"));
+    const char *apps = ask(&many, "app");
+    CHECK(strstr(apps, "App Store") && strstr(apps, "Apps.app") && strstr(apps, "App Store") < strstr(apps, "app.txt") && strstr(apps, "Apps.app") < strstr(apps, "app.txt"));
+    end_world(&many);
     world w = world_of(list_of("Users/sam/Documents/Portfolio links.md|Users/sam/Documents/Taxes/2024.pdf|opt/Documents/Taxes/|"
                                "Users/sam/Documents/other links.md"));
     IS(&w, "portfloio lniks", "Users/sam/Documents/Portfolio links.md");
