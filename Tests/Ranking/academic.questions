@@ -123,3 +123,343 @@ chr	Applications/Google Chrome.app
 texsh	Applications/TeXShop.app
 prev	System/Applications/Preview.app
 cal	System/Applications/Calendar.app
+zot	Applications/Zotero.app
+studio	Applications/RStudio.app
+prat	Applications/Praat.app
+chrome	Applications/Google Chrome.app
+ppt	Applications/Microsoft PowerPoint.app
+skim	Applications/Skim.app
+texsh	Applications/TeXShop.app
+reader	Applications/Adobe Acrobat Reader.app
+obsid	Applications/Obsidian.app
+vsc	Applications/Visual Studio Code.app
+word	Applications/Microsoft Word.app
+1pass	Applications/1Password.app
+duck	Applications/Cyberduck.app
+jas	Applications/JASP.app
+keynote	Applications/Keynote.app
+firefx	Applications/Firefox.app
+excel	Applications/Microsoft Excel.app
+audac	Applications/Audacity.app
+unarch	Applications/The Unarchiver.app
+ank	Applications/Anki.app
+mend desktop	Applications/Mendeley Desktop.app
+deepl	Applications/DeepL.app
+brake	Applications/HandBrake.app
+inksc	Applications/Inkscape.app
+libre office	Applications/LibreOffice.app
+bbedit	Applications/BBEdit.app
+drop	Applications/Dropbox.app
+vlc	Applications/VLC.app
+spotfy	Applications/Spotify.app
+saf	Applications/Safari.app
+latex	Applications/LaTeXiT.app
+teams	Applications/Teams.app
+sig	Applications/Signal.app
+gimp	Applications/GIMP.app
+numb	Applications/Numbers.app
+slack	Applications/Slack.app
+zoo	Applications/Zoom.app
+pages	Applications/Pages.app
+term	System/Applications/Terminal.app
+preview	System/Applications/Preview.app
+calc	System/Applications/Calculator.app
+msgs	System/Applications/Messages.app
+dict	System/Applications/Dictionary.app
+music	System/Applications/Music.app
+cale	System/Applications/Calendar.app
+books	System/Applications/Books.app
+mai	System/Applications/Mail.app
+photos	System/Applications/Photos.app
+notes	System/Applications/Notes.app
+rst	Applications/RStudio.app
+acrobat	Applications/Adobe Acrobat Reader.app
+msw	Applications/Microsoft Word.app
+code	Applications/Visual Studio Code.app
+pra	Applications/Praat.app
+power point	Applications/Microsoft PowerPoint.app
+ztero	Applications/Zotero.app
+shop	Applications/TeXShop.app
+ff	Applications/Firefox.app
+mendeley	Applications/Mendeley Desktop.app
+gchr	Applications/Google Chrome.app
+down	Users/aki/Downloads
+mora paper	Users/aki/Documents/Research/Mora paper
+lehr	Users/aki/Documents/Lehre
+kiel audio	Users/aki/Documents/Research/Kiel corpus/Audio
+docs	Users/aki/Documents
+rhythmus	Users/aki/Documents/Anträge/DFG Rhythmus
+ws2026	Users/aki/Documents/Lehre/WS2026
+corpus	Users/aki/Documents/Research/Kiel corpus
+priv	Users/aki/Documents/Privat
+erc start	Users/aki/Documents/Anträge/ERC Starting
+desk	Users/aki/Desktop
+prosodie ws2026	Users/aki/Documents/Lehre/WS2026/Prosodie
+antrage	Users/aki/Documents/Anträge
+mora old	Users/aki/Documents/Research/Mora paper/old
+fami	Users/aki/Documents/Privat/Familie
+icphs	Users/aki/Documents/Talks/ICPhS
+schw	Users/aki/Documents/Research/Schwa
+dfg alt	Users/aki/Documents/Anträge/DFG alt
+wohn	Users/aki/Documents/Privat/Wohnung
+kyoto	Users/aki/Documents/Travel/Kyoto
+anno	Users/aki/Documents/Research/Kiel corpus/Annotation
+uni alt	Users/aki/Documents/Uni alt
+diss	Users/aki/Documents/Research/Diss
+zot storage	Users/aki/Zotero/storage
+resear	Users/aki/Documents/Research
+分節	Users/aki/Documents/Research/分節
+pape	Users/aki/Documents/Papers
+kiel old	Users/aki/Documents/Research/Kiel corpus/old
+wien	Users/aki/Documents/Travel/Wien
+talk	Users/aki/Documents/Talks
+2026 scans	Users/aki/Documents/Privat/2026/Scans
+admin	Users/aki/Documents/Admin
+lab course	Users/aki/Documents/Lehre/SS2026/Lab course
+trav	Users/aki/Documents/Travel
+phonetik I ws2026	Users/aki/Documents/Lehre/WS2026/Phonetik I
+chor	Users/aki/Music/Chor
+prosodie folien ws2026	Users/aki/Documents/Lehre/WS2026/Prosodie/Folien
+pics	Users/aki/Pictures
+ss2026	Users/aki/Documents/Lehre/SS2026
+einführung phon	Users/aki/Documents/Lehre/SS2026/Einführung Phonetik
+movies	Users/aki/Movies
+2026 pilot	Users/aki/Documents/Research/2026/Pilot
+apps	Applications	System/Applications
+narratives 2025	Users/aki/Documents/Research/2025/Narratives
+weihn 2026	Users/aki/Pictures/2026/Weihnachten
+field methods	Users/aki/Documents/Lehre/WS2025/Field Methods	Users/aki/Documents/Lehre/SS2025/Field Methods
+2026 L2	Users/aki/Documents/Research/2026/L2
+ws2025	Users/aki/Documents/Lehre/WS2025
+percep 2026	Users/aki/Documents/Research/2026/Perception
+japanisch ss22	Users/aki/Documents/Lehre/SS2022/Japanisch
+privat 2025	Users/aki/Documents/Privat/2025
+tokyo 2025	Users/aki/Pictures/2025/Tokyo
+ss2024	Users/aki/Documents/Lehre/SS2024
+production 2026	Users/aki/Documents/Research/2026/Production
+2025 scans	Users/aki/Documents/Privat/2025/Scans
+ling 101	Users/aki/Documents/Lehre/SS2024/Linguistics 101	Users/aki/Documents/Lehre/WS2024/Linguistics 101
+nordsee 26	Users/aki/Pictures/2026/Nordsee
+research 2024	Users/aki/Documents/Research/2024
+ws25 spracherwerb	Users/aki/Documents/Lehre/WS2025/Spracherwerb
+ausflug 2026	Users/aki/Pictures/2026/Ausflug
+ss2025	Users/aki/Documents/Lehre/SS2025
+2023 statistics	Users/aki/Documents/Lehre/SS2023/Statistics with R
+privat 2026	Users/aki/Documents/Privat/2026
+dialekte ss24	Users/aki/Documents/Lehre/SS2024/Dialekte
+pil 2025	Users/aki/Documents/Research/2025/Pilot
+geburtstag 2026	Users/aki/Pictures/2026/Geburtstag
+ws2024	Users/aki/Documents/Lehre/WS2024
+folien einführung phonetik ss26	Users/aki/Documents/Lehre/SS2026/Einführung Phonetik/Folien
+narr 26	Users/aki/Documents/Research/2026/Narratives
+2025 jena	Users/aki/Pictures/2025/Jena
+research 2026	Users/aki/Documents/Research/2026
+ss23 proso	Users/aki/Documents/Lehre/SS2023/Prosodie
+2024 berlin	Users/aki/Pictures/2024/Berlin
+perception 25	Users/aki/Documents/Research/2025/Perception
+ws2022	Users/aki/Documents/Lehre/WS2022
+phonetik ws25	Users/aki/Documents/Lehre/WS2025/Phonetik I
+2026 pictures	Users/aki/Pictures/2026
+L2 2024	Users/aki/Documents/Research/2024/L2
+silvester 26	Users/aki/Pictures/2026/Silvester
+ss2023	Users/aki/Documents/Lehre/SS2023
+prod 2025	Users/aki/Documents/Research/2025/Production
+2024 conf	Users/aki/Pictures/2024/Conference
+ws23 dial	Users/aki/Documents/Lehre/WS2023/Dialekte
+priv 2024	Users/aki/Documents/Privat/2024
+statistics with r ws22	Users/aki/Documents/Lehre/WS2022/Statistics with R
+pilot 23	Users/aki/Documents/Research/2023/Pilot
+miniforge	Users/aki/miniforge3
+ss2021	Users/aki/Documents/Lehre/SS2021
+research 25	Users/aki/Documents/Research/2025
+spracherwerb ss25	Users/aki/Documents/Lehre/SS2025/Spracherwerb
+anna comments	Users/aki/Documents/Research/Mora paper/Mora timing v3 - comments Anna.docx	Users/aki/Downloads/Mora timing v3 - comments Anna.docx
+segment_all	Users/aki/Documents/Research/Kiel corpus/segment_all.praat
+cv en 2026	Users/aki/Documents/Admin/CV EN 2026.pdf	Users/aki/Documents/Admin/CV EN 2026.tex
+akzent muller	Users/aki/Documents/Papers/Müller & Klein (1999) – Akzent.pdf
+mora v4 clean	Users/aki/Documents/Research/Mora paper/Mora timing v4 CLEAN.docx
+fra-kix	Users/aki/Documents/Travel/Kyoto/Boarding pass FRA-KIX.pdf
+maße küche	Users/aki/Documents/Privat/Wohnung/Küche Maße.txt
+normalise_f0.py	Users/aki/Documents/Research/Kiel corpus/normalise_f0.py
+kosten kyoto unterschr	Users/aki/Documents/Admin/Reisekosten Kyoto unterschrieben.pdf
+音声学	Users/aki/Documents/Papers/音声学入門.pdf
+v4 tracked	Users/aki/Documents/Research/Mora paper/Mora timing v4 tracked.docx
+deputat ws26	Users/aki/Documents/Admin/Lehrdeputat WS26.pdf
+vortrag koln	Users/aki/Documents/Research/Schwa/Köln Vortrag.pdf
+KI_0007.TextGrid	Users/aki/Documents/Research/Kiel corpus/Annotation/KI_0007.TextGrid
+mia geburt	Users/aki/Documents/Privat/Familie/Geburtsurkunde Mia.pdf
+reviewer #2	Users/aki/Documents/Research/Mora paper/Reviewer #2.pdf
+durations-wide	Users/aki/Documents/Research/Kiel corpus/durations-wide.csv
+poster a0 pptx	Users/aki/Documents/Travel/Kyoto/Poster final A0.pptx
+rhythmus_final	Users/aki/Documents/Anträge/DFG Rhythmus/DFG Antrag Rhythmus_final.docx
+14.10 protokoll	Users/aki/Documents/Admin/Sitzungsprotokoll 14.10.docx
+coding v2	Users/aki/Documents/Research/Kiel corpus/coding manual v2.pdf
+日本語のリズム	Users/aki/Documents/Research/分節/日本語のリズム.docx
+tilgung tex	Users/aki/Documents/Research/Schwa/Schwa-Tilgung.tex
+mora_timing_final	Users/aki/Desktop/Mora_timing_final.pdf	Users/aki/Documents/Research/Mora paper/Mora_timing_final.pdf
+bewillig	Users/aki/Documents/Anträge/DFG Rhythmus/Bewilligung.pdf
+letter host	Users/aki/Documents/Anträge/ERC Starting/Host support letter signed.pdf
+JASA_141_3124	Users/aki/Documents/Papers/JASA_141_3124.pdf	Users/aki/Documents/Papers/JASA_141_3124 (1).pdf
+eltern einverstandnis	Users/aki/Documents/Research/Kiel corpus/Einverständniserklärung Eltern.docx
+budget v6	Users/aki/Documents/Anträge/ERC Starting/budget v6.xlsx
+shattuck-huf	Users/aki/Documents/Papers/Shattuck-Hufnagel_1996.pdf
+ipa ubung	Users/aki/Documents/Lehre/WS2026/Phonetik I/IPA Übungsblatt.pdf
+京都大学	Users/aki/Documents/Travel/Kyoto/京都大学地図.png
+vokale überarb	Users/aki/Documents/Research/Schwa/Vokale – Überarbeitung.docx
+pilot june	Users/aki/Documents/Research/Kiel corpus/Pilot June.ipynb
+reiseabrech	Users/aki/Documents/Travel/Wien/Reiseabrechnung.pdf
+pitch accents ppt	Users/aki/Documents/Talks/ICPhS/pitch accents.pptx
+wocn.2018.09	Users/aki/Documents/Papers/10.1016_j.wocn.2018.09.011.pdf
+morgen kopie	Users/aki/Desktop/Vortrag morgen Kopie.key
+datenmanagement	Users/aki/Documents/Anträge/DFG Rhythmus/Datenmanagementplan.docx
+gutachten2	Users/aki/Documents/Research/Diss/Gutachten2.pdf
+長母音	Users/aki/Documents/Papers/長母音の知覚.pdf
+kontoauszug_2025_11	Users/aki/Documents/Privat/2025/Kontoauszug_2025_11.pdf
+justif budget	Users/aki/Documents/Anträge/ERC Starting/Budget justification.xlsx
+publikationsl	Users/aki/Documents/Admin/Publikationsliste.pdf
+L2 2026 S002 pitch	Users/aki/Documents/Research/2026/L2/S002_take1.Pitch
+lösungsschlüssel b	Users/aki/Documents/Lehre/WS2026/Phonetik I/Lösungsschlüssel B.pdf
+erc.bib	Users/aki/Documents/Anträge/ERC Starting/erc.bib
+ende magister	Users/aki/Documents/Uni alt/Magisterarbeit Ende.doc
+schlusselubergabe	Users/aki/Documents/Privat/Wohnung/Schlüsselübergabe.docx
+Fig 2 dur	Users/aki/Documents/Research/Mora paper/Fig 2 duration.pdf
+zotero-7.0	Users/aki/Downloads/Zotero-7.0.12.dmg
+arbeitsprog	Users/aki/Documents/Anträge/DFG Rhythmus/Arbeitsprogramm.docx
+mora cover	Users/aki/Documents/Research/Mora paper/old/Cover letter.docx
+録音01	Users/aki/Documents/Research/分節/録音01.wav
+kiel.rproj	Users/aki/Documents/Research/Kiel corpus/Kiel.Rproj
+oBB ticket	Users/aki/Documents/Travel/Wien/ÖBB Ticket.pdf
+04 konson	Users/aki/Documents/Lehre/WS2026/Phonetik I/04 Konsonanten.key
+reviewers (2)	Users/aki/Downloads/Response to reviewers (2).docx
+abgabe diss	Users/aki/Documents/Research/Diss/Dissertation_Abgabe.pdf
+supplement s1	Users/aki/Documents/Research/Mora paper/Supplement S1.csv
+praat6421	Users/aki/Downloads/Praat6421_mac.dmg
+pass aki	Users/aki/Documents/Privat/Familie/Reisepass Aki.jpg
+schwa-tilgung.pdf	Users/aki/Documents/Research/Schwa/Schwa-Tilgung.pdf
+sprechst	Users/aki/Documents/Lehre/WS2026/Phonetik I/Sprechstunde.ics
+steuer 2025	Users/aki/Documents/Privat/2025/Steuererklärung 2025.pdf
+consent de	Users/aki/Documents/Research/Kiel corpus/consent DE.pdf
+実験結果	Users/aki/Documents/Research/分節/実験結果.csv
+cv de 26	Users/aki/Documents/Admin/CV DE 2026.docx
+diss_korr	Users/aki/Documents/Research/Diss/Diss_korr_alt.doc
+tabelle große	Users/aki/Documents/Research/Schwa/große Tabelle.xlsx
+ladefoged 2001	Users/aki/Documents/Papers/Ladefoged - 2001.pdf
+poster_A0	Users/aki/Downloads/poster_A0.zip
+agreement.rmd	Users/aki/Documents/Research/Kiel corpus/agreement.Rmd
+mietvertrag untersch	Users/aki/Documents/Privat/Wohnung/Mietvertrag unterschrieben.pdf
+旅程	Users/aki/Documents/Travel/Kyoto/旅程表.xlsx
+R-4.5.0	Users/aki/Downloads/R-4.5.0-arm64.pkg
+panel sh4	Users/aki/Documents/Anträge/ERC Starting/Panel SH4.pdf
+moodle up	Users/aki/Documents/Lehre/WS2026/Phonetik I/Moodle Upload.zip
+2025 nebenkosten	Users/aki/Documents/Privat/2025/Nebenkosten 2025.xls
+probe marz	Users/aki/Music/Chor/Probe März.m4a
+notfallkont	Users/aki/Documents/Privat/Familie/Notfallkontakte.vcf
+vorlesung 2	Users/aki/Movies/Vorlesung 2.mov
+B2 part	Users/aki/Documents/Anträge/ERC Starting/B2 Part II.docx
+kiel metadata	Users/aki/Documents/Research/Kiel corpus/metadata.tsv
+ethics check	Users/aki/Documents/Anträge/ERC Starting/Ethics checklist.pdf
+搭乗券	Users/aki/Documents/Travel/Kyoto/搭乗券.pdf
+raum buchung	Users/aki/Documents/Admin/Raumbuchung.eml
+diss literatur	Users/aki/Documents/Research/Diss/Literatur.bib
+fußnot	Users/aki/Documents/Research/Schwa/Fußnoten.txt
+poster final a0	Users/aki/Documents/Travel/Kyoto/Poster final A0.pdf	Users/aki/Documents/Travel/Kyoto/Poster final A0.pptx
+zoteor	Applications/Zotero.app
+reisekostn kyoto	Users/aki/Documents/Admin/Reisekosten Kyoto.xlsx	Users/aki/Documents/Admin/Reisekosten Kyoto unterschrieben.pdf
+dowmloads	Users/aki/Downloads
+phonettik ws2026	Users/aki/Documents/Lehre/WS2026/Phonetik I
+rstduio	Applications/RStudio.app
+bewiligung	Users/aki/Documents/Anträge/DFG Rhythmus/Bewilligung.pdf
+kiell corpus	Users/aki/Documents/Research/Kiel corpus
+mora timign clean	Users/aki/Documents/Research/Mora paper/Mora timing v4 CLEAN.docx
+calemdar	System/Applications/Calendar.app
+einverstädnis eltern	Users/aki/Documents/Research/Kiel corpus/Einverständniserklärung Eltern.docx
+anrtäge	Users/aki/Documents/Anträge
+budegt v6	Users/aki/Documents/Anträge/ERC Starting/budget v6.xlsx
+slakc	Applications/Slack.app
+mietverrag	Users/aki/Documents/Privat/Wohnung/Mietvertrag unterschrieben.pdf
+researxh	Users/aki/Documents/Research
+schwa tilggung pdf	Users/aki/Documents/Research/Schwa/Schwa-Tilgung.pdf
+parat	Applications/Praat.app
+sprechstnude	Users/aki/Documents/Lehre/WS2026/Phonetik I/Sprechstunde.ics
+kytoo	Users/aki/Documents/Travel/Kyoto
+duratons long	Users/aki/Documents/Research/Kiel corpus/durations-long.csv
+texshoop	Applications/TeXShop.app
+geburtsurkundr mia	Users/aki/Documents/Privat/Familie/Geburtsurkunde Mia.pdf
+dokuments	Users/aki/Documents
+referecnes bib	Users/aki/Documents/Papers/references.bib
+firefoxx	Applications/Firefox.app
+publikatonsliste	Users/aki/Documents/Admin/Publikationsliste.pdf
+wohnugn	Users/aki/Documents/Privat/Wohnung
+rewiewers	Users/aki/Documents/Research/Mora paper/Response to reviewers.docx	Users/aki/Downloads/Response to reviewers (2).docx
+powepoint	Applications/Microsoft PowerPoint.app
+schlüselübergabe	Users/aki/Documents/Privat/Wohnung/Schlüsselübergabe.docx
+r	Applications/R.app	Applications/RStudio.app	Users/aki/Documents/Research
+zo	Applications/Zotero.app	Applications/Zoom.app
+ki	Users/aki/Documents/Research/Kiel corpus
+w	Applications/Microsoft Word.app	Users/aki/Documents/Travel/Wien	Users/aki/Documents/Privat/Wohnung
+pr	Applications/Praat.app	System/Applications/Preview.app	Users/aki/Documents/Lehre/WS2026/Prosodie
+cv	Users/aki/Documents/Admin/CV DE 2026.docx	Users/aki/Documents/Admin/CV EN 2026.pdf	Users/aki/Documents/Admin/CV EN 2026.tex
+sk	Applications/Skim.app
+d	Users/aki/Downloads	Users/aki/Documents	Users/aki/Desktop
+rs	Applications/RStudio.app
+mo	Users/aki/Documents/Research/Mora paper	Users/aki/Movies
+z	Applications/Zotero.app	Applications/Zoom.app	Users/aki/Zotero
+te	System/Applications/Terminal.app	Applications/TeXShop.app	Applications/Teams.app
+df	Users/aki/Documents/Anträge/DFG Rhythmus	Users/aki/Documents/Anträge/DFG alt
+ch	Applications/Google Chrome.app	Users/aki/Music/Chor
+k	Users/aki/Documents/Research/Kiel corpus	Applications/Keynote.app	Users/aki/Documents/Travel/Kyoto
+ob	Applications/Obsidian.app
+音	Users/aki/Documents/Papers/音声学入門.pdf	Users/aki/Documents/Research/分節/音声データ.zip
+sl	Applications/Slack.app
+p	Applications/Praat.app	System/Applications/Preview.app	Users/aki/Documents/Papers	Users/aki/Documents/Privat
+er	Users/aki/Documents/Anträge/ERC Starting
+xl	Applications/Microsoft Excel.app
+le	Users/aki/Documents/Lehre
+a	Applications	Applications/Anki.app	Applications/Audacity.app	Users/aki/Documents/Admin
+sp	Applications/Spotify.app	Users/aki/Documents/Lehre/WS2026/Phonetik I/Sprechstunde.ics
+京	Users/aki/Documents/Travel/Kyoto/京都大学地図.png
+noten	Users/aki/Documents/Lehre/SS2026/Einführung Phonetik/Noten.xlsx
+reading list	Users/aki/Documents/Lehre/WS2026/Prosodie/Reading list.docx
+strom	Users/aki/Documents/Privat/2026/Strom.pdf
+klausur b.doc	Users/aki/Documents/Lehre/SS2026/Einführung Phonetik/Klausur B.doc
+bahncard	Users/aki/Documents/Privat/2026/BahnCard.pdf
+handout 1	Users/aki/Documents/Lehre/SS2026/Einführung Phonetik/Handout 1.pdf
+teilnehmer	Users/aki/Documents/Lehre/WS2026/Prosodie/Teilnehmer.csv
+elster übertragung	Users/aki/Documents/Privat/2026/ELSTER Übertragung.pdf
+syllabus	Users/aki/Documents/Lehre/SS2026/Einführung Phonetik/Syllabus.pdf
+scan0012	Users/aki/Documents/Privat/2026/Scans/scan0012.pdf
+lösungen	Users/aki/Documents/Lehre/WS2026/Prosodie/Lösungen.pdf
+klausur a doc	Users/aki/Documents/Lehre/WS2026/Prosodie/Klausur A.doc
+abrechnung	Users/aki/Documents/Privat/2026/Abrechnung.pdf
+organisatorisches.doc	Users/aki/Documents/Lehre/SS2026/Einführung Phonetik/Organisatorisches.doc
+scan0007	Users/aki/Documents/Privat/2026/Scans/scan0007.pdf
+~/Doc	Users/aki/Documents
+Kiel corpus/Audio	Users/aki/Documents/Research/Kiel corpus/Audio
+/Applications/Zot	Applications/Zotero.app
+Lehre/WS2026	Users/aki/Documents/Lehre/WS2026
+~/Down	Users/aki/Downloads
+Research/Mora paper/old	Users/aki/Documents/Research/Mora paper/old
+Privat/Woh	Users/aki/Documents/Privat/Wohnung
+/System/Applications/Pre	System/Applications/Preview.app
+~/Zotero/storage	Users/aki/Zotero/storage
+Kyoto/Hotel	Users/aki/Documents/Travel/Kyoto/Hotel confirmation.pdf
+Users/aki/Desk	Users/aki/Desktop
+Schwa/refs.bib	Users/aki/Documents/Research/Schwa/refs.bib
+~/Pictures/2026	Users/aki/Pictures/2026
+WS2026/Prosodie/Folien	Users/aki/Documents/Lehre/WS2026/Prosodie/Folien
+Documents/Anträge/DFG	Users/aki/Documents/Anträge/DFG alt	Users/aki/Documents/Anträge/DFG Rhythmus
+kyoto reisekosten xlsx	Users/aki/Documents/Admin/Reisekosten Kyoto.xlsx
+video interview	Users/aki/Movies/Interview Test.m4v
+mora final pdf	Users/aki/Documents/Research/Mora paper/Mora_timing_final.pdf	Users/aki/Desktop/Mora_timing_final.pdf
+screenshot 2026-12-21	Users/aki/Desktop/Screenshot 2026-12-21 at 09.13.54.png
+KI_0003 wav	Users/aki/Documents/Research/Kiel corpus/Audio/KI_0003.wav
+zip submission	Users/aki/Documents/Research/Mora paper/submission.zip
+pitch accents pdf	Users/aki/Documents/Talks/ICPhS/Pitch Accents.pdf
+foto reisepass	Users/aki/Documents/Privat/Familie/Reisepass Aki.jpg
+durations csv	Users/aki/Documents/Research/Kiel corpus/durations-long.csv	Users/aki/Documents/Research/Kiel corpus/durations-wide.csv
+pptx poster	Users/aki/Documents/Travel/Kyoto/Poster final A0.pptx
+altstimme mp3	Users/aki/Music/Chor/Altstimme.mp3
+pdf dfg rhythmus antrag	Users/aki/Documents/Anträge/DFG Rhythmus/DFG Antrag Rhythmus.pdf
+morgen key	Users/aki/Desktop/Vortrag morgen.key	Users/aki/Desktop/Vortrag morgen Kopie.key
+zip 音声	Users/aki/Documents/Research/分節/音声データ.zip
+budget xlsx	Users/aki/Documents/Anträge/ERC Starting/Budget justification.xlsx	Users/aki/Documents/Anträge/ERC Starting/budget v6.xlsx

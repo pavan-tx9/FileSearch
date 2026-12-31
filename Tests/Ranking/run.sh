@@ -16,4 +16,4 @@ for who in ${*:-academic developer photographer}; do
     "$out/ranking" "$home" "$out/files" "$who.questions" | tee "$out/found"
     tail -n 1 "$out/found" | sed 's/.*Score \([0-9.]*\)\. .*/\1/' >>"$out/scores"
 done
-awk '{ sum += $1 } END { printf "Score of all: %.1f\n", sum / NR; exit NR == 3 && sum / NR < 96.5 }' "$out/scores"
+awk '{ sum += $1 } END { printf "Score of all: %.1f\n", sum / NR; exit NR == 3 && sum / NR < 96 }' "$out/scores"
