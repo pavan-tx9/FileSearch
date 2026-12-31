@@ -1218,7 +1218,9 @@ static uint32_t pieces_cost(const table *t, str typed, uint32_t name) {
     pieces_work w = {t, folded_name(t, name), t->first[name], MOST_STEPS};
     in_pieces p = pieces_of(&w, typed, 0, MOST_PIECES);
     if (p.pieces == NONE) return NONE;
-    return (p.skipped + p.after ? IN_PIECES : is_app_name(w.text) ? APP_INITIALS : INITIALS) + (p.pieces + 2 * p.skipped) * PIECE / 2;
+    /* The first letters of an app are its nickname, all of them or as many as somebody types: "fc" is Final Cut Pro. */
+    uint32_t cost = !p.skipped && is_app_name(w.text) ? APP_INITIALS : p.skipped + p.after ? IN_PIECES : INITIALS;
+    return cost + (p.pieces + p.after + 2 * p.skipped) * PIECE / 2;
 }
 
 /* Letters in order, wherever they are. Nobody looks for junk that way. */
@@ -1574,7 +1576,13 @@ static int by_name(str a, str b) {
     return (a.n > 0) - (b.n > 0);
 }
 
-/* Those that cost the same, the way a folder shows them. */
+/* Of two that fit as well, a folder comes first, and then the one that was changed last. Apps are by name. */
+static int newer(const list *l, uint32_t a, uint32_t b) {
+    if ((l->kinds[a] == FOLDER) != (l->kinds[b] == FOLDER) && !is_app(l, a) && !is_app(l, b)) return l->kinds[a] == FOLDER ? -1 : 1;
+    int64_t is = modified(l, a), other = modified(l, b);
+    return is_app(l, a) || is_app(l, b) || is == other ? by_name(name_of(l, a), name_of(l, b)) : is > other ? -1 : 1;
+}
+
 static void show_in_order(arena *a, const list *l, finds *all) {
     found *room = TAKE(a, found, all->n);
     for (uint32_t from = 0, to; from < all->n; from = to) {
@@ -1585,7 +1593,7 @@ static void show_in_order(arena *a, const list *l, finds *all) {
                 uint32_t i = at, half = (uint32_t)min_of(at + each, to), k = half, end = (uint32_t)min_of(at + 2 * each, to);
                 for (uint32_t n = at; n < end; n++) {
                     bool first = k == end ||
-                                 (i < half && by_name(name_of(l, all->at[i].id), name_of(l, all->at[k].id)) <= 0);
+                                 (i < half && newer(l, all->at[i].id, all->at[k].id) <= 0);
                     room[n] = first ? all->at[i++] : all->at[k++];
                 }
             }
