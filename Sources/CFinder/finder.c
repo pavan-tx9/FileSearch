@@ -49,6 +49,8 @@ struct finder {
     void *context;
     pthread_t thread;
 
+    /* Whoever changes what is saved of what was opened. Never taken by who has the lock. */
+    pthread_mutex_t writing;
     pthread_mutex_t lock;
     pthread_cond_t wake;
     /* All of this belongs to who has the lock. */
@@ -155,6 +157,7 @@ static openings take_opened(finder *f, arena *in) {
         if (name.n) new.at[i].path = joined(in, in_full(&a, copy_of(&a, (str){path.at, path.n - name.n})), name.at);
     }
     if (!f->store || !new.n) return drop(&a), new;
+    pthread_mutex_lock(&f->writing);
     openings all = load_opened(f, &a);
     for (uint32_t i = 0; i < new.n; i++) ADD(&a, &all, new.at[i]);
     uint32_t from = all.n > MOST_OPENED ? all.n - MOST_OPENED : 0;
@@ -171,6 +174,7 @@ static openings take_opened(finder *f, arena *in) {
     make_store(f), in_store(f, "opened", path);
     int file = half_of(path, half, sizeof half);
     if (file >= 0) finish(file, path, half, write_all(file, text, n));
+    pthread_mutex_unlock(&f->writing);
     drop(&a);
     return new;
 }
@@ -697,7 +701,7 @@ finder *finder_new(const finder_options *options) {
 #ifndef __APPLE__
     pthread_condattr_setclock(&how, CLOCK_MONOTONIC);
 #endif
-    pthread_mutex_init(&f->lock, NULL), pthread_cond_init(&f->wake, &how);
+    pthread_mutex_init(&f->lock, NULL), pthread_mutex_init(&f->writing, NULL), pthread_cond_init(&f->wake, &how);
     pthread_condattr_destroy(&how);
     if (start(&f->thread, run_finder, f)) return f;
     drop(&f->in);
@@ -711,7 +715,7 @@ void finder_free(finder *f) {
     f->quit = true;
     let_go(f);
     pthread_join(f->thread, NULL);
-    pthread_mutex_destroy(&f->lock), pthread_cond_destroy(&f->wake);
+    pthread_mutex_destroy(&f->lock), pthread_mutex_destroy(&f->writing), pthread_cond_destroy(&f->wake);
     drop(&f->opened_in), drop(&f->touched_in), drop(&f->in);
     free(f);
 }
@@ -747,12 +751,19 @@ void finder_opened(finder *f, const char *path) {
     let_go(f);
 }
 
-/* One without a path: all before it doesn't count any more. */
-void finder_forget_opened(finder *f) {
-    if (!f) return;
+/* One without a path: all before it doesn't count any more. The disk has it when this returns, whatever the list is doing. */
+bool finder_forget_opened(finder *f) {
+    if (!f) return true;
     pthread_mutex_lock(&f->lock);
     ADD(&f->opened_in, &f->opened, (opening){{"", 0}, (int64_t)clock_now()});
     let_go(f);
+    if (!f->store) return true;
+    char path[4096];
+    pthread_mutex_lock(&f->writing);
+    in_store(f, "opened", path);
+    bool is_gone = !unlink(path) || errno == ENOENT || errno == ENOTDIR;
+    pthread_mutex_unlock(&f->writing);
+    return is_gone;
 }
 
 void finder_touched(finder *f, const char *folder) {

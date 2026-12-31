@@ -261,6 +261,18 @@ static void test_hidden(void) {
     CHECK(find_path(w.view, &(trail){0}, str_of("/Users/sam/.ssh"), &seen.below));
     CHECK(strstr(ask_for(&w, "config", seen, 100), ".ssh/config") && allows(&seen, w.view, 0) == false);
     drop(&a), end_world(&w);
+    /* However many there are, they take no place from what is seen. */
+    MANY(char) names = {0};
+    for (int i = 0; i < 3000; i++) {
+        char name[64];
+        int n = snprintf(name, sizeof name, "Users/sam/.keep/%d/plan.txt|", i);
+        for (int k = 0; k < n; k++) ADD(&a, &names, name[k]);
+    }
+    for (const char *c = "Users/sam/a/b/c/d/e/f/some plan of old.txt"; *c; c++) ADD(&a, &names, *c);
+    ADD(&a, &names, 0);
+    w = world_of(list_of(names.at)), seen.below = NONE;
+    CHECK(strstr(ask_for(&w, "plan", seen, 100), "some plan") && !strstr(ask_for(&w, "plan", seen, 100), ".keep"));
+    drop(&a), end_world(&w);
     CHECK(finder_is_programs("/Users/sam/Library/Caches") && finder_is_programs("/usr/bin") && finder_is_programs("/Applications/A.app/Contents/"));
     CHECK(!finder_is_programs("/") && !finder_is_programs("/Applications") && !finder_is_programs("/Users/sam/Library/Mobile Documents/x"));
 }

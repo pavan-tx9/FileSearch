@@ -23,7 +23,7 @@
  * up to a few tenths of a second for the strangest things someone may paste. So for each key, search on a thread of its
  * own, and stop the search before. */
 
-/* FileSearch 1.2.1. MIT licence, see LICENSE. */
+/* FileSearch 1.3.0. MIT licence, see LICENSE. */
 
 #ifndef FINDER_H
 #define FINDER_H
@@ -80,8 +80,9 @@ void finder_allow(finder *f, uint32_t folders);
 /* The user opened this. What is used is put first. */
 void finder_opened(finder *f, const char *path);
 
-/* Forgets what was opened so far. */
-void finder_forget_opened(finder *f);
+/* Forgets what was opened so far. The disk has forgotten it, too, when this returns, so it may take a moment. False if that
+ * didn't work. */
+bool finder_forget_opened(finder *f);
 
 /* The app itself just changed something in this folder. A search has it at once, instead of a few seconds later. */
 void finder_touched(finder *f, const char *folder);

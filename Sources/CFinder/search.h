@@ -654,6 +654,7 @@ static void mark_left(run *r) {
     for (uint32_t n = 0; at < end; at++) {
         uint32_t id = t->nested[at];
         if (!(++n % 4096) && is_stopped(r->effort)) return;
+        if (r->only.no_hidden && *name_of(r->v->list, id).at == '.') { at += t->below[id]; continue; }
         if (!allows(&r->only, r->v, id)) continue;
         if (!is_barred(r, id)) r->left[id / 64] |= 1ull << (id % 64), r->left_n++;
         else if (t->below[id] && is_barred_folder(r, id)) at += t->below[id];
@@ -1623,28 +1624,24 @@ static void only_likely(finds *all) {
     all->n = n;
 }
 
-/* What programs keep for themselves is an answer when there is no other. */
-static void leave_out(const view *v, finds *all, const only *o) {
+/* What programs keep for themselves is an answer when there is no other. It comes last by itself, as it costs so much. */
+static void leave_programs(const view *v, finds *all) {
     uint32_t n = 0;
     for (uint32_t i = 0; i < all->n; i++)
-        if (!o->no_hidden || !is_hidden(v->list, all->at[i].id, o->below)) all->at[n++] = all->at[i];
-    all->n = n, n = 0;
-    for (uint32_t i = 0; i < all->n && o->no_programs; i++)
         if (standing(v, all->at[i].id) < PROGRAMS) all->at[n++] = all->at[i];
     if (n) all->n = n;
 }
 
 /* The best `most` of what was probably meant, as it is shown. With nothing typed, all that is left. */
 static finds search(arena *a, const view *v, const question *q, only o, size_t most, effort *e) {
-    /* Only the best are looked at for these, as each takes a walk up to the top. */
-    only later = o;
-    o.no_programs = o.no_hidden = false;
+    bool no_programs = o.no_programs;
+    o.no_programs = false;
     /* The first ones are the same however many are wanted. */
     run r = found_for(a, v, q, o, max_of(most, LOOKED_AT), e);
     finds all = in_order(&r.top, a);
     show_in_order(a, v->list, &all);
     all = one_for_each(&r, q, &all);
-    leave_out(v, &all, &later);
+    if (no_programs) leave_programs(v, &all);
     if (o.likely) only_likely(&all);
     all.n = (uint32_t)min_of(all.n, most);
     return all;

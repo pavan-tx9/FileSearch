@@ -257,8 +257,8 @@ public final class FileSearch: @unchecked Sendable {
     /// Whether what is in this folder is something that programs keep for themselves, see `Filter`. The path alone says so.
     public static func isPrograms(_ folder: String) -> Bool { finder_is_programs(folder) }
 
-    /// Forgets what was opened so far.
-    public func forgetOpened() { finder_forget_opened(finder) }
+    /// Forgets what was opened so far. The disk has forgotten it, too, when this returns, so it may take a moment. False if that didn't work.
+    @discardableResult public func forgetOpened() -> Bool { finder_forget_opened(finder) }
 
     /// The app itself just changed something in this folder. A search has it at once, instead of a few seconds later.
     public func touched(_ folder: URL) { finder_touched(finder, folder.path) }

@@ -28,9 +28,13 @@ task = Task {
 // only files up to 5 MB, changed in the last week
 await search.results("invoice", filter: .init(maximumSize: 5_000_000, changedSince: .now - 7 * 86_400))
 
+// a short list: only what is likely to be meant, and nothing that is hidden or that programs keep for themselves
+await search.results("invoice", filter: .init(hasPrograms: false, isLikely: true, hasHidden: false), most: 7)
+
 search.end()                               // the search field is gone
 
 search.opened(url)                         // the user opened this: it comes first from now on
+search.forgetOpened()                      // and that is forgotten again
 search.touched(folder)                     // the app changed something in here: it is found at once
 ```
 

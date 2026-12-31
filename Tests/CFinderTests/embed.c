@@ -210,7 +210,9 @@ int main(int n, char **a) {
     until(f, "while resting", 1, 2);
     CHECK(found(f, "thing", NULL, first) && !strcmp(first, at("world/deep/n13/thing 333.dat")));
     /* All of it is forgotten, also on the disk. */
-    finder_forget_opened(f);
+    char opened[2100];
+    snprintf(opened, sizeof opened, "%s/opened", store);
+    CHECK(!access(opened, F_OK) && finder_forget_opened(f) && access(opened, F_OK));
     for (double start = now(); found(f, "thing", NULL, first), !strcmp(first, at("world/deep/n13/thing 333.dat")); nap(.01))
         CHECK(now() - start < 2 * PATIENCE);
     finder_free(f);
