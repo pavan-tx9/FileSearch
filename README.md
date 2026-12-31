@@ -157,7 +157,9 @@ swift run -c release try-search
 
 ## What it doesn't do
 
-It doesn't search for what is in files, and it doesn't search servers or other disks, unless a disk is given as `root`.
+It finds files by name, not by what is written in them. On a Mac, Spotlight can do that, and an app can use both.
+
+It doesn't search servers or other disks, unless a disk is given as `root`.
 
 ## Licence
 
