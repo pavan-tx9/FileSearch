@@ -60,8 +60,8 @@ typedef struct {
     uint64_t smaller_than;
     /* Changed at this moment or later, and before that one, and it is known when it was. 0 if that doesn't matter. */
     int64_t since, before;
-    /* And nothing that is further down than right in `below`. */
-    bool directly;
+    /* And nothing that is further down than right in `below`, nor what programs keep for themselves. */
+    bool directly, no_programs;
 } only;
 
 typedef struct {
@@ -205,12 +205,15 @@ static bool is_below(const view *v, uint32_t id, uint32_t folder) {
     return folder < v->from && t->at[id] > t->at[folder] && t->at[id] - t->at[folder] <= t->below[folder];
 }
 
+static uint32_t standing(const view *v, uint32_t id);
+
 static bool allows(const only *o, const view *v, uint32_t id) {
     const list *l = v->list;
     return !is_gone(l, id) && (o->kind < 0 || o->kind == l->kinds[id]) && (!o->min_size || size_of(l, id) >= o->min_size) &&
            (!o->smaller_than || (l->kinds[id] == PLAIN_FILE && size_of(l, id) < o->smaller_than)) &&
            (!o->since || (modified(l, id) && modified(l, id) >= o->since)) &&
            (!o->before || (modified(l, id) && modified(l, id) < o->before)) &&
+           (!o->no_programs || standing(v, id) < PROGRAMS) &&
            (o->directly ? l->spots[id].folder == o->below : o->below == NONE || is_below(v, id, o->below));
 }
 
@@ -1516,7 +1519,7 @@ static finds one_for_each(run *r, const question *q, const finds *all) {
             /* Nobody means the folder that an app came in. */
             bool is_it = it.id != folder && is_app(r->v->list, it.id);
             if (is_it) ADD(r->in, &first, it);
-            ADD(r->in, &first, (found){it.cost, folder});
+            if (allows(&r->only, r->v, folder)) ADD(r->in, &first, (found){it.cost, folder});
             *many = is_it ? 2 : 1;
             if (is_it) continue;
         }
@@ -1621,7 +1624,8 @@ static uses find_used(arena *a, const view *v, const openings *opened) {
     trail way = {0};
     uint32_t id;
     for (uint32_t i = 0; i < opened->n; i++)
-        if (find_path(v, &way, opened->at[i].path, &id) && id != NONE) ADD(a, &all, (use){id, opened->at[i].at});
+        if (!opened->at[i].path.n) all.n = 0; /* all before was to be forgotten */
+        else if (find_path(v, &way, opened->at[i].path, &id) && id != NONE) ADD(a, &all, (use){id, opened->at[i].at});
     return all;
 }
 
@@ -1644,6 +1648,9 @@ static view *new_view(list *l, uint32_t n, int64_t now, const openings *opened) 
 static view *renewed(const view *old, int64_t now, const openings *opened) {
     uint32_t n = how_many(old->list), new = n - old->from;
     if (new > STALE) return NULL;
+    /* What is to be forgotten is in the old one. */
+    for (uint32_t i = 0; i < opened->n; i++)
+        if (!opened->at[i].path.n && opened->at[i].at >= old->made) return NULL;
     view *v = must(calloc(1, sizeof *v));
     *v = (view){.users = 1, .list = old->list, .names = old->names, .from = old->from, .n = n, .made = old->made};
     atomic_fetch_add(&v->list->users, 1), atomic_fetch_add(&v->names->users, 1);

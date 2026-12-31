@@ -149,6 +149,7 @@ static openings take_opened(finder *f, arena *in) {
     pthread_mutex_unlock(&f->lock);
     /* If it is a link itself, that is what was opened. */
     for (uint32_t i = 0; i < new.n; i++) {
+        if (!new.at[i].path.n) continue;
         str path = new.at[i].path, name = {last_of(path, '/') + 1, 0};
         name.n = (size_t)(path.at + path.n - name.at);
         if (name.n) new.at[i].path = joined(in, in_full(&a, copy_of(&a, (str){path.at, path.n - name.n})), name.at);
@@ -157,6 +158,8 @@ static openings take_opened(finder *f, arena *in) {
     openings all = load_opened(f, &a);
     for (uint32_t i = 0; i < new.n; i++) ADD(&a, &all, new.at[i]);
     uint32_t from = all.n > MOST_OPENED ? all.n - MOST_OPENED : 0;
+    for (uint32_t i = from; i < all.n; i++)
+        if (!all.at[i].path.n) from = i + 1;
     size_t room = 1, n = 0;
     for (uint32_t i = from; i < all.n; i++) room += all.at[i].path.n + 24;
     char *text = take(&a, room), path[4096], half[4096];
@@ -744,6 +747,14 @@ void finder_opened(finder *f, const char *path) {
     let_go(f);
 }
 
+/* One without a path: all before it doesn't count any more. */
+void finder_forget_opened(finder *f) {
+    if (!f) return;
+    pthread_mutex_lock(&f->lock);
+    ADD(&f->opened_in, &f->opened, (opening){{"", 0}, (int64_t)clock_now()});
+    let_go(f);
+}
+
 void finder_touched(finder *f, const char *folder) {
     if (!f || !folder || *folder != '/') return;
     str is = without_slash(str_of(folder));
@@ -845,7 +856,9 @@ static bool read_filter(arena *a, const view *v, str root, const finder_filter *
         if (o->directly) return false;
         below = root;
     }
-    return find_below(a, v, below, &o->below);
+    if (!find_below(a, v, below, &o->below)) return false;
+    o->no_programs = filter && filter->no_programs && !is_programs(v->list, o->below);
+    return true;
 }
 
 /* The first ones of these are looked at again, for their sizes. */

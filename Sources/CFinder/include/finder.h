@@ -80,6 +80,9 @@ void finder_allow(finder *f, uint32_t folders);
 /* The user opened this. What is used is put first. */
 void finder_opened(finder *f, const char *path);
 
+/* Forgets what was opened so far. */
+void finder_forget_opened(finder *f);
+
 /* The app itself just changed something in this folder. A search has it at once, instead of a few seconds later. */
 void finder_touched(finder *f, const char *folder);
 
@@ -104,6 +107,9 @@ typedef struct {
     int64_t changed_since;
     /* Not 0: only what is right in `below`, and nothing further down. */
     int32_t directly;
+    /* Not 0: not what programs keep for themselves, as what is inside of an app, in a Library, in the folders of the system,
+     * or among dependencies and caches. All that comes last anyway. If `below` is such a folder, this means nothing. */
+    int32_t no_programs;
 } finder_filter;
 
 /* Nobody needs that search any more. From any thread. */

@@ -60,12 +60,15 @@ public final class FileSearch: @unchecked Sendable {
         public var unchangedSince: Date?
         /// Only what is right in `below`, and nothing further down.
         public var directly = false
+        /// Also what programs keep for themselves: what is inside of an app, in a Library, in the folders of the system, or
+        /// among dependencies and caches. It comes after everything else. In such a folder it is always found.
+        public var hasPrograms = true
         public init(
             below: URL? = nil, kind: Kind? = nil, minimumSize: Int = 0, maximumSize: Int? = nil, changedSince: Date? = nil,
-            unchangedSince: Date? = nil, directly: Bool = false
+            unchangedSince: Date? = nil, directly: Bool = false, hasPrograms: Bool = true
         ) {
             (self.below, self.kind, self.minimumSize, self.maximumSize) = (below, kind, minimumSize, maximumSize)
-            (self.changedSince, self.unchangedSince, self.directly) = (changedSince, unchangedSince, directly)
+            (self.changedSince, self.unchangedSince, self.directly, self.hasPrograms) = (changedSince, unchangedSince, directly, hasPrograms)
         }
     }
 
@@ -244,6 +247,9 @@ public final class FileSearch: @unchecked Sendable {
     /// The user opened this. What is used is put first.
     public func opened(_ url: URL) { finder_opened(finder, url.path) }
 
+    /// Forgets what was opened so far.
+    public func forgetOpened() { finder_forget_opened(finder) }
+
     /// The app itself just changed something in this folder. A search has it at once, instead of a few seconds later.
     public func touched(_ folder: URL) { finder_touched(finder, folder.path) }
 
@@ -354,6 +360,7 @@ public final class FileSearch: @unchecked Sendable {
         defer { withExtendedLifetime(stop) {} }
         var only = finder_filter()
         only.directly = filter.directly ? 1 : 0
+        only.no_programs = filter.hasPrograms ? 0 : 1
         only.stop = UnsafePointer(stop?.flag)
         only.kind = filter.kind?.rawValue ?? 0
         only.min_size = UInt64(max(filter.minimumSize, 0))

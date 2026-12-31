@@ -62,6 +62,10 @@ enum {
     /* For what is near to something like that, at most. */
     NEAR = 14,
 
+    /* What programs keep for themselves comes after all that people have, however well it fits: what is inside of an app, in
+     * a Library, in the folders of the system, among dependencies or in a cache. Whoever wants none of it leaves it out. */
+    PROGRAMS = 1000,
+
     /* Only what costs less than this is something people know the name of. */
     KNOWN = USED + NEAR + JUNK + A_FILE + 6 * AGE
 };
@@ -244,7 +248,8 @@ static inside step_inside(inside in, str name, uint16_t says) {
                     : says & IS_TESTS                                   ? TESTS
                     : top                                               ? OUTSIDE
                                                                         : 0;
-    return (inside){(uint32_t)min_of(in.cost + DEPTH + cost, JUNK + SYSTEM + 12 * DEPTH), 0, next};
+    uint32_t programs = in.cost >= PROGRAMS || cost >= JUNK ? PROGRAMS : 0;
+    return (inside){programs + (uint32_t)min_of(in.cost % PROGRAMS + DEPTH + cost, JUNK + SYSTEM + 12 * DEPTH), 0, next};
 }
 
 static habits habits_of(arena *a, const list *l, int64_t now, const uses *used) {
@@ -255,8 +260,10 @@ static habits habits_of(arena *a, const list *l, int64_t now, const uses *used) 
     for (uint32_t i = 0; i < used->n; i++) {
         bool new;
         uint32_t *often = map_at(&h.often, used->at[i].id, &new);
-        float ago = now > used->at[i].at ? (float)(now - used->at[i].at) : 0;
-        *often = as_bits(as_float(*often) + exp2f(-ago / 86400 / half));
+        /* The older ones come first. As much as twice at the time of the last one is the most, so that a new habit soon wins
+         * over an old one, however often that was. */
+        float ago = now > used->at[i].at ? (float)(now - used->at[i].at) : 0, once = exp2f(-ago / 86400 / half);
+        *often = as_bits(fminf(as_float(*often) + once, 2 * once));
         if (new) ADD(a, &ids, used->at[i].id);
     }
     for (uint32_t i = 0; i < ids.n; i++) {
@@ -268,6 +275,15 @@ static habits habits_of(arena *a, const list *l, int64_t now, const uses *used) 
         }
     }
     return h;
+}
+
+/* Whether what is in this folder is something that programs keep for themselves. */
+static bool is_programs(const list *l, uint32_t folder) {
+    uint32_t way[256], n = 0;
+    for (; folder != NONE && n < 256; folder = l->spots[folder].folder) way[n++] = folder;
+    inside in = AT_THE_TOP;
+    while (n--) in = step_inside(in, name_of(l, way[n]), what_it_says(name_of(l, way[n])));
+    return in.cost >= PROGRAMS;
 }
 
 static inline inside go_inside(const habits *h, inside in, uint32_t folder, uint16_t says) {

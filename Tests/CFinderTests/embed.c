@@ -100,7 +100,7 @@ int main(int n, char **a) {
     CHECK(!utimensat(AT_FDCWD, at("world/deep/n7/thing 7.dat"), (struct timespec[]){{5000, 0}, {5000, 0}}, 0));
 
     /* Nothing at all. */
-    finder_free(NULL), finder_begin(NULL), finder_end(NULL), finder_allow(NULL, 1), finder_opened(NULL, "/a");
+    finder_free(NULL), finder_begin(NULL), finder_end(NULL), finder_allow(NULL, 1), finder_opened(NULL, "/a"), finder_forget_opened(NULL);
     finder_touched(NULL, "/a"), finder_results_free(NULL), finder_get_status(NULL, NULL);
     CHECK(!finder_search(NULL, "a", NULL, 1) && !finder_results_hits(NULL, NULL) && !finder_results_more(NULL));
 
@@ -209,6 +209,14 @@ int main(int n, char **a) {
     printf("loaded after %.1f ms\n", 1e3 * (now() - begun));
     until(f, "while resting", 1, 2);
     CHECK(found(f, "thing", NULL, first) && !strcmp(first, at("world/deep/n13/thing 333.dat")));
+    /* All of it is forgotten, also on the disk. */
+    finder_forget_opened(f);
+    for (double start = now(); found(f, "thing", NULL, first), !strcmp(first, at("world/deep/n13/thing 333.dat")); nap(.01))
+        CHECK(now() - start < 2 * PATIENCE);
+    finder_free(f);
+    f = finder_new(&o), finder_begin(f);
+    until_state(f, FINDER_READY, 4);
+    CHECK(found(f, "thing", NULL, first) && strcmp(first, at("world/deep/n13/thing 333.dat")));
     finder_free(f);
 
     /* Another one that takes over, after the list was damaged. */

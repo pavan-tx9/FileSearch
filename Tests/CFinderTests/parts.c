@@ -51,9 +51,9 @@ static void seed_with(uint64_t seed) { rng = mixed(seed + 1), below(2); }
 static finds find(arena *a, const view *v, const question *q, only o, size_t most) {
     return search(a, v, q, o, most, &(effort){INT64_MAX, NULL, false});
 }
-/* If not all are asked for, some that cost the same may be others. */
+/* By what they cost alone. If not all are asked for, some that cost the same may be others. */
 static finds find_only(arena *a, const view *v, const question *q, only o, size_t most) {
-    return (most == SIZE_MAX ? search : search_only)(a, v, q, o, most, &(effort){INT64_MAX, NULL, false});
+    return search_only(a, v, q, o, most, &(effort){INT64_MAX, NULL, false});
 }
 
 /* ---- Lists made up for a test ---- */
@@ -223,7 +223,19 @@ static void test_mac(void) {
     const char *all = ask(&w, "de");
     CHECK(strstr(all, "de5c1690") && strstr(all, "de66cab1") && strstr(all, "de.lproj") && strstr(all, "deckd.log"));
     CHECK(strstr(all, "delta.txt") < strstr(all, "de.png"));
-    end_world(&w);
+    /* However well it fits, it comes after what people have, and may be left out, but not where it is searched itself. */
+    CHECK(strstr(all, "demo") < strstr(all, "de.lproj"));
+    only theirs = ANY;
+    theirs.no_programs = true;
+    all = ask_for(&w, "de", theirs, 100);
+    CHECK(strstr(all, "Desktop") && strstr(all, "de.rs") && strstr(all, "delta.txt"));
+    CHECK(!strstr(all, "usr") && !strstr(all, "Contents") && !strstr(all, "Logs") && !strstr(all, "Support"));
+    arena a = {0};
+    uint32_t id;
+    CHECK(find_path(w.view, &(trail){0}, str_of("/Applications/Quiz.app/Contents"), &id) && is_programs(w.list, id));
+    CHECK(find_path(w.view, &(trail){0}, str_of("/Users/sam/Library"), &id) && is_programs(w.list, id));
+    CHECK(find_path(w.view, &(trail){0}, str_of("/Users/sam/code"), &id) && !is_programs(w.list, id) && !is_programs(w.list, NONE));
+    drop(&a), end_world(&w);
     CHECK(is_cache(str_of("GPUCache")) && is_cache(str_of("Code Caches")) && is_cache(str_of("a-cache")));
     CHECK(!is_cache(str_of("memcache")) && !is_cache(str_of("ache")) && !is_cache(str_of("cached")));
     CHECK(is_number(str_of("de5c1690")) && is_number(str_of("3f2a77c0-91de-4b0c-8a55-0c9d1e2f3a4b")));
@@ -248,7 +260,7 @@ static void test_meant(void) {
     FIRST_OF("1-s2.0-S0095447023000781-main.pdf|1-s2.0-S0095447023000111-main.pdf", "23000781", "1-s2.0-S0095447023000781-main.pdf");
     FIRST_OF("1-s2.0-S0095447023000781-main.pdf|1-s2.0-S0095447023000111-main.pdf", "99999999 | 23000781", "1-s2.0-S0095447023000781-main.pdf");
     FIRST_OF("1-s2.0-S0095447023000781-main.pdf|main.pdf", "'3000781 main", "1-s2.0-S0095447023000781-main.pdf");
-    /* Each of many things in a folder is called what the folder is called, but not in that of a film. */
+    /* A folder that is called what was typed comes first, and right after it the best thing in it. */
     list *l = list_of("Films/The Last Ferry (1997)/The Last Ferry.mkv|Shoots/2022-05-21 Hochzeit Anna & Jonas/03 Export/");
     uint32_t export = how_many(l) - 1;
     for (int i = 0; i < 300; i++) {
@@ -259,7 +271,8 @@ static void test_meant(void) {
     world shoots = world_of(l);
     FIRST(&shoots, "anna jonas", "Shoots/2022-05-21 Hochzeit Anna & Jonas");
     FIRST(&shoots, "jonas export", "Shoots/2022-05-21 Hochzeit Anna & Jonas/03 Export");
-    FIRST(&shoots, "last ferry", "Films/The Last Ferry (1997)/The Last Ferry.mkv");
+    CHECK(!strcmp(ask_for(&shoots, "last ferry", (only){.below = NONE, .kind = PLAIN_FILE}, 9), "Films/The Last Ferry (1997)/The Last Ferry.mkv"));
+    IS(&shoots, "last ferry", "Films/The Last Ferry (1997)|Films/The Last Ferry (1997)/The Last Ferry.mkv");
     end_world(&shoots);
     l = list_of("Users/sam/Invoices/");
     for (int i = 0; i < 300; i++) {
@@ -308,6 +321,7 @@ static const char *first_used(const char *used[], const int days[], int n) {
     view *old = new_view(l, how_many(l), NOON, &(openings){0});
     old->made = 0;
     let_go_of_view(w.view), w.view = renewed(old, NOON, &all), let_go_of_view(old);
+    if (!w.view) w.view = new_view(l, how_many(l), NOON, &all); /* as the finder does */
     CHECK(!strcmp(is, ask_for(&w, "notes", ANY, 1)));
     end_world(&w), drop(&a);
     return is;
@@ -323,6 +337,10 @@ static void test_used(void) {
     CHECK(!strcmp(first_used(USED("/b/notes.txt", "/c/d/notes.txt"), AGO(90, 1), 2), "c/d/notes.txt"));
     const char *b = "/b/notes.txt";
     CHECK(!strcmp(first_used(USED("/a/notes.txt", b, b, b), AGO(3, 3, 4, 5), 4), "b/notes.txt"));
+    /* A new habit wins over an old one, however often that was, and what was to be forgotten is. */
+    const char *a = "/a/notes.txt";
+    CHECK(!strcmp(first_used(USED(a, a, a, a, a, a, a, a, b, b), AGO(16, 16, 15, 15, 15, 14, 14, 14, 0, 0), 10), "b/notes.txt"));
+    CHECK(!strcmp(first_used(USED(b, b, "", "/c/d/notes.txt"), AGO(1, 1, 1, 1), 4), "c/d/notes.txt"));
     list *l = new_list();
     add(l, NONE, str_of("budget-old.xls"), (facts){PLAIN_FILE, 1, NOON - 900ll * DAY});
     add(l, NONE, str_of("budget-new.xls"), (facts){PLAIN_FILE, 1, NOON - DAY});
@@ -595,13 +613,16 @@ static void test_limits(void) {
         question q;
         arena a = {0};
         read_question(&a, typed[i], &q);
-        finds all = find(&a, w.view, &q, ANY, SIZE_MAX);
-        map seen = {.in = &a};
+        /* Each once, the best first, and the same ones as they are shown. */
+        finds all = find_only(&a, w.view, &q, ANY, SIZE_MAX), shown = find(&a, w.view, &q, ANY, SIZE_MAX);
+        map seen = {.in = &a}, once = {.in = &a};
+        bool is_new;
         for (uint32_t k = 0; k < all.n; k++) {
-            bool is_new;
             map_at(&seen, all.at[k].id, &is_new);
             CHECK(is_new && (!k || by_find(all.at + k - 1, all.at + k) < 0));
         }
+        CHECK(all.n == shown.n);
+        for (uint32_t k = 0; k < shown.n; k++) map_at(&once, shown.at[k].id, &is_new), CHECK(is_new && map_find(&seen, shown.at[k].id));
         for (int k = 0; k < 5; k++) {
             size_t most = (size_t[]){0, 1, 10, 70, 500}[k];
             CHECK(find(&a, w.view, &q, ANY, most).n == min_of(most, all.n));
