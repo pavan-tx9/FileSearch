@@ -23,7 +23,7 @@
  * up to a few tenths of a second for the strangest things someone may paste. So for each key, search on a thread of its
  * own, and stop the search before. */
 
-/* FileSearch 1.3.7. MIT licence, see LICENSE. */
+/* FileSearch 1.3.8. MIT licence, see LICENSE. */
 
 #ifndef FINDER_H
 #define FINDER_H
@@ -157,6 +157,9 @@ finder_results *finder_search(finder *f, const char *typed, const finder_filter 
 const finder_hit *finder_results_hits(const finder_results *r, size_t *count);
 /* Whether there were others, or may be: a search for very much ends before it has looked everywhere. */
 bool finder_results_more(const finder_results *r);
+/* Whether nothing has all of the words that were typed, so these are what has all but one. An app may say so, or look for
+ * the words somewhere else first. */
+bool finder_results_partial(const finder_results *r);
 void finder_results_free(finder_results *r);
 
 /* How much is in a folder, with all that is further down in it.

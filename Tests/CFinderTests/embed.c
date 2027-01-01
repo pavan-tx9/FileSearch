@@ -102,7 +102,7 @@ int main(int n, char **a) {
     /* Nothing at all. */
     finder_free(NULL), finder_begin(NULL), finder_end(NULL), finder_allow(NULL, 1), finder_opened(NULL, "/a"), finder_forget_opened(NULL);
     finder_touched(NULL, "/a"), finder_results_free(NULL), finder_get_status(NULL, NULL);
-    CHECK(!finder_search(NULL, "a", NULL, 1) && !finder_results_hits(NULL, NULL) && !finder_results_more(NULL));
+    CHECK(!finder_search(NULL, "a", NULL, 1) && !finder_results_hits(NULL, NULL) && !finder_results_more(NULL) && !finder_results_partial(NULL));
 
     const char *skip[] = {strdup(at("world/left out/")), NULL};
     char *world = strdup(at("world/"));
@@ -137,7 +137,17 @@ int main(int n, char **a) {
     CHECK(hit->marks[0].start == hit->name_start && hit->marks[0].end == hit->name_start + 6);
     finder_results *many = finder_search(f, "thing", NULL, 7);
     CHECK(finder_results_hits(many, &count) && count == 7 && finder_results_more(many) && !finder_results_more(r));
+    CHECK(!finder_results_partial(r) && !finder_results_partial(many));
     finder_results_free(many);
+    /* Nothing has all of these, and some have all but one. A typo or another folder isn't a word that is missing. */
+    struct { const char *typed; bool is; } lacks[] = {{"final report zebra", true}, {"zebra report", true}, {"final repotr", false}, {"work report", false}, {"zebra", false}, {"final report", false}, {"zebra report | thing", true}, {"zebra | 'report final", false}};
+    for (size_t i = 0; i < sizeof lacks / sizeof *lacks; i++) {
+        many = finder_search(f, lacks[i].typed, NULL, 7);
+        finder_results_hits(many, &count);
+        if (finder_results_partial(many) != lacks[i].is || (lacks[i].is && !count)) printf("%s: %d, %zu found\n", lacks[i].typed, finder_results_partial(many), count);
+        CHECK(finder_results_partial(many) == lacks[i].is && (count || !lacks[i].is));
+        finder_results_free(many);
+    }
 
     /* What to leave out. */
     finder_filter w = {.kind = FINDER_LINK};

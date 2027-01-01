@@ -126,6 +126,8 @@ public final class FileSearch: @unchecked Sendable {
         public let hits: [Hit]
         /// There were others, or may be: a search for very much ends before it has looked everywhere.
         public let more: Bool
+        /// Nothing has all of the words that were typed, so these are what has all but one.
+        public let isPartial: Bool
     }
 
     /// Files that are the same to the last byte. Nothing is ever deleted.
@@ -399,6 +401,6 @@ public final class FileSearch: @unchecked Sendable {
                 marks: UnsafeBufferPointer(start: hit.marks, count: hit.mark_count).map { $0.start..<$0.end },
                 total: totals.map { Total($0[n]) })
         }
-        return Results(hits: hits, more: finder_results_more(results))
+        return Results(hits: hits, more: finder_results_more(results), isPartial: finder_results_partial(results))
     }
 }

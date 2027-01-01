@@ -83,6 +83,8 @@ typedef struct {
     const int32_t *stop;
     /* It was over before all that has just these words was looked at. */
     bool cut_short;
+    /* Nothing has all of the words, and what was found has all but one. */
+    bool lacks_one;
 } effort;
 
 static inline bool is_stopped(const effort *e) { return e->stop && __atomic_load_n(e->stop, __ATOMIC_RELAXED); }
@@ -1494,8 +1496,10 @@ static void search_all(run *r, const words *all) {
         /* One has a typo in it, and of another one some letters are missing. */
         bool typos = is_empty(r) && all_with_typos(r, all, &changed);
         if (typos) each_name(r, &changed, ALL_KNOWN);
-        if (is_empty(r)) without_one(r, all);
+        bool none = is_empty(r);
+        if (none) without_one(r, all);
         if (is_empty(r) && typos) without_one(r, &changed);
+        if (none && !is_empty(r)) r->effort->lacks_one = true;
     }
     what_is_inside(r);
 }
@@ -1569,6 +1573,8 @@ static run found_for(arena *a, const view *v, const question *q, only o, size_t 
              .barred = new_known(a, o.below), .spare = new_known(a, o.below)};
     r.top = (top){.in = a, .most = most, .costs = {.in = a}};
     for (uint32_t i = 0; i < q->wanted.n; i++) search_all(&r, q->wanted.at + i);
+    /* These are several searches, as for "a | 'b", and another one may have found what has all of its words. */
+    if (q->wanted.n > 1) e->lacks_one = false;
     return r;
 }
 

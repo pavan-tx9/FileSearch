@@ -49,11 +49,11 @@ static void seed_with(uint64_t seed) { rng = mixed(seed + 1), below(2); }
 
 /* However long it takes. */
 static finds find(arena *a, const view *v, const question *q, only o, size_t most) {
-    return search(a, v, q, o, most, &(effort){INT64_MAX, NULL, false});
+    return search(a, v, q, o, most, &(effort){.left = INT64_MAX});
 }
 /* By what they cost alone. If not all are asked for, some that cost the same may be others. */
 static finds find_only(arena *a, const view *v, const question *q, only o, size_t most) {
-    return search_only(a, v, q, o, most, &(effort){INT64_MAX, NULL, false});
+    return search_only(a, v, q, o, most, &(effort){.left = INT64_MAX});
 }
 
 /* ---- Lists made up for a test ---- */
@@ -527,7 +527,7 @@ static void test_marks(void) {
         question q;
         char text[99] = "", *to = text;
         read_question(&w.in, all[i][1], &q);
-        add_marks(&w.in, &marks, w.view, how_many(w.list) - 1, &q, &(effort){INT64_MAX, NULL, false});
+        add_marks(&w.in, &marks, w.view, how_many(w.list) - 1, &q, &(effort){.left = INT64_MAX});
         for (size_t at = 0, m = 0; at <= strlen(all[i][0]); at++) {
             if (m < marks.n && marks.at[m].end == at + 1) *to++ = ']', m++;
             if (m < marks.n && marks.at[m].start == at + 1) *to++ = '[';
@@ -653,7 +653,7 @@ static void test_random(uint64_t first, uint64_t rounds) {
                     uint32_t id = each[which]->at[i].id;
                     ranges marks = {0};
                     CHECK(allows(&o, quick, id));
-                    add_marks(&a, &marks, which ? later : quick, id, &q, &(effort){INT64_MAX, NULL, false});
+                    add_marks(&a, &marks, which ? later : quick, id, &q, &(effort){.left = INT64_MAX});
                     size_t len = path_of(&a, l, id).n;
                     for (uint32_t m = 0; m < marks.n; m++)
                         CHECK(marks.at[m].start < marks.at[m].end && marks.at[m].end <= len &&
@@ -712,7 +712,7 @@ static void test_limits(void) {
         read_question(&a, deep[i / 2], &q);
         finds all = find(&a, both[i % 2], &q, (only){.below = at, .kind = -1}, 9);
         CHECK(all.n == (i / 2 < 5));
-        if (all.n) add_marks(&a, &marks, both[i % 2], all.at[0].id, &q, &(effort){INT64_MAX, NULL, false});
+        if (all.n) add_marks(&a, &marks, both[i % 2], all.at[0].id, &q, &(effort){.left = INT64_MAX});
         drop(&a);
     }
     let_go_of_view(both[0]), let_go_of_view(both[1]), let_go_of_list(l);
@@ -724,7 +724,7 @@ static void test_limits(void) {
     question q;
     ranges marks = {0};
     read_question(&w.in, huge, &q);
-    effort some = {200000, NULL, false};
+    effort some = {.left = 200000, .stop = NULL};
     add_marks(&w.in, &marks, w.view, 1, &q, &some);
     CHECK(marks.n == 1 && some.left > 0);
     end_world(&w);
@@ -755,7 +755,7 @@ static void test_limits(void) {
         question q;
         read_question(&w.in, long_ones[i], &q);
         finds all = find(&w.in, w.view, &q, ANY, 50);
-        for (uint32_t k = 0; k < all.n; k++) add_marks(&w.in, &(ranges){0}, w.view, all.at[k].id, &q, &(effort){INT64_MAX, NULL, false});
+        for (uint32_t k = 0; k < all.n; k++) add_marks(&w.in, &(ranges){0}, w.view, all.at[k].id, &q, &(effort){.left = INT64_MAX});
         free(long_ones[i]);
     }
     CHECK(now() - start < 5);
@@ -775,7 +775,7 @@ static void test_limits(void) {
         const char *each[] = {"report", "'report", "pdf$", "reprot"};
         arena a = {0};
         question q;
-        effort e = {MOST_EFFORT / 5, NULL, false};
+        effort e = {.left = MOST_EFFORT / 5, .stop = NULL};
         only big = {.below = NONE, .kind = -1, .min_size = 100};
         read_question(&a, each[i], &q);
         finds all = search(&a, w.view, &q, big, 50, &e);
@@ -789,7 +789,7 @@ static void test_limits(void) {
     for (int i = 0; i < 8; i++) {
         arena a = {0};
         question q;
-        effort e = {MOST_EFFORT, NULL, false};
+        effort e = {.left = MOST_EFFORT, .stop = NULL};
         read_question(&a, hard[i], &q);
         start = now();
         finds all = search(&a, w.view, &q, ANY, 50, &e);
@@ -799,7 +799,7 @@ static void test_limits(void) {
         /* Nor does it go on when nobody waits for it. */
         int32_t stop = 0;
         finder_stop(&stop);
-        e = (effort){MOST_EFFORT, &stop, false}, start = now();
+        e = (effort){.left = MOST_EFFORT, .stop = &stop}, start = now();
         search(&a, w.view, &q, ANY, 50, &e);
         CHECK(now() - start < .3);
         drop(&a);

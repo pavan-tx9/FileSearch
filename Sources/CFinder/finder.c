@@ -798,7 +798,7 @@ void finder_touched(finder *f, const char *folder) {
 
 struct finder_results {
     size_t n;
-    bool more;
+    bool more, partial;
     finder_total *totals;
     finder_hit hits[];
 };
@@ -825,7 +825,7 @@ static finder_results *results_of(arena *a, const view *v, const question *q, co
     r->totals = t ? (finder_total *)(r->hits + n) : NULL;
     finder_range *all_marks = t ? (finder_range *)(r->totals + n) : (finder_range *)(r->hits + n);
     char *at = (char *)(all_marks + marks.n);
-    r->n = n, r->more = all->n > n || cut_short;
+    r->n = n, r->more = all->n > n || cut_short, r->partial = false;
     if (marks.n) memcpy(all_marks, marks.at, marks.n * sizeof(finder_range));
     for (size_t i = 0; i < n; at += paths[i++].n + 1) {
         uint32_t id = all->at[i].id;
@@ -924,14 +924,15 @@ finder_results *finder_search(finder *f, const char *typed, const finder_filter 
     finder_results *r = NULL;
     question q;
     only o;
-    effort e = {MOST_EFFORT, filter ? filter->stop : NULL, false};
+    effort e = {.left = MOST_EFFORT, .stop = filter ? filter->stop : NULL};
     if (v && most && !is_stopped(&e) && read_question(&a, typed, &q) && read_filter(&a, v, root, filter, &o)) {
         most = min_of(most, UINT32_MAX - 1);
         /* Whoever wants more waits longer. */
         e.left += (int64_t)min_of(most, v->n) * 16;
         finds all = search(&a, v, &q, o, most + 1, &e);
-        effort more = {MOST_EFFORT, e.stop, false};
+        effort more = {.left = MOST_EFFORT, .stop = e.stop};
         r = results_of(&a, v, &q, &all, min_of(all.n, most), e.cut_short, &more);
+        r->partial = e.lacks_one;
         note_shown(f, v, &all, r->n);
     }
     drop(&a);
@@ -960,7 +961,7 @@ finder_results *finder_list(finder *f, int32_t order, const finder_filter *filte
     arena a = {0};
     finder_results *r = NULL;
     only o;
-    effort e = {MOST_EFFORT, filter ? filter->stop : NULL, false};
+    effort e = {.left = MOST_EFFORT, .stop = filter ? filter->stop : NULL};
     if (v && most && (order == FINDER_BIGGEST || order == FINDER_NEWEST) && read_filter(&a, v, root, filter, &o)) {
         most = min_of(most, UINT32_MAX - 1);
         finds all = list_of_first(&a, v, totals_of(v), order, o, most + 1, &e);
@@ -1010,6 +1011,8 @@ const finder_hit *finder_results_hits(const finder_results *r, size_t *count) {
 }
 
 bool finder_results_more(const finder_results *r) { return r && r->more; }
+
+bool finder_results_partial(const finder_results *r) { return r && r->partial; }
 
 void finder_results_free(finder_results *r) { free(r); }
 
