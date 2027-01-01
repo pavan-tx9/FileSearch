@@ -23,7 +23,7 @@
  * up to a few tenths of a second for the strangest things someone may paste. So for each key, search on a thread of its
  * own, and stop the search before. */
 
-/* FileSearch 1.3.8. MIT licence, see LICENSE. */
+/* FileSearch 1.4.0. MIT licence, see LICENSE. */
 
 #ifndef FINDER_H
 #define FINDER_H
@@ -164,14 +164,17 @@ void finder_results_free(finder_results *r);
 
 /* How much is in a folder, with all that is further down in it.
  *
- * It is the length of the files, as it is shown next to each of them, and not the room they take up on the disk, which is
- * mostly a little more, and less where a disk packs them or leaves out empty stretches. A file with several names (hard
+ * `size` is the length of the files, as it is shown next to each of them. `room` leaves out what of that isn't on the disk:
+ * empty stretches, as in the image of a disk, what the disk packs, and what a Mac only has in the cloud. So it is never
+ * more than `size`, and a map of a disk should go by it. It doesn't count that most files take up a little more than their
+ * length, and clones, which share their room, count in full each. A file with several names (hard
  * links) counts once in every folder that has any of them. So what is in two folders may be more than what is in the one
  * around them. Links count as nothing, and what they lead to only where it is. What was left out with `skip` isn't in
  * there, nor is the trash. */
 typedef struct {
     /* In bytes. */
     uint64_t size;
+    uint64_t room;
     uint64_t files;
     /* Not 0: there is more, or may be. Something in there may not be read, is on another disk, or wasn't read yet. */
     int32_t incomplete;

@@ -112,7 +112,7 @@ final class FileSearchTests: XCTestCase {
         try Data(count: 50).write(to: invoices.appendingPathComponent("large.bin"))
         search.touched(root)
         search.touched(invoices)
-        try await wait { await search.total(of: self.root) == FileSearch.Total(finder_total(size: 355, files: 302, incomplete: 0)) }
+        try await wait { await search.total(of: self.root) == FileSearch.Total(finder_total(size: 355, room: 355, files: 302, incomplete: 0)) }
         let inner = await search.total(of: invoices)
         XCTAssertEqual(inner?.size, 350)
         XCTAssertEqual(inner?.files, 301)

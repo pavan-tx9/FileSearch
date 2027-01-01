@@ -9,6 +9,8 @@ typedef struct {
     arena in;
     /* For each thing in the list, one place later. The first one is for the folder everything is in. */
     uint64_t *size;
+    /* Of that, what takes no room on the disk. Only written where there is any. */
+    uint64_t *holes;
     uint32_t *files;
 } totals;
 
@@ -29,6 +31,12 @@ static int by_inode(const void *a, const void *b) {
     return (x->inode > y->inode) - (x->inode < y->inode);
 }
 
+static inline void count_file(totals *t, uint32_t in, const list *l, uint32_t id) {
+    uint64_t none = holes(l, id);
+    t->size[in] += noted_size(l, id), t->files[in]++;
+    if (none) t->holes[in] += none;
+}
+
 /* Files with several names: each folder around any of those has the file once. */
 static void count_linked(totals *t, arena *a, const list *l, uint32_t n, other_name *all, uint32_t many) {
     qsort(all, many, sizeof *all, by_inode);
@@ -40,7 +48,7 @@ static void count_linked(totals *t, arena *a, const list *l, uint32_t n, other_n
             for (uint32_t at = all[i].id; at != NONE;) {
                 at = l->spots[at].folder;
                 if (met[at + 1] == to) break;
-                met[at + 1] = to, t->size[at + 1] += noted_size(l, all[from].id), t->files[at + 1]++;
+                met[at + 1] = to, count_file(t, at + 1, l, all[from].id);
             }
     }
 }
@@ -49,7 +57,7 @@ static void count_linked(totals *t, arena *a, const list *l, uint32_t n, other_n
 static totals *new_totals(const list *l, uint32_t n, const uint64_t *gone) {
 #define IS_GONE(id) (gone[(id) / 64] >> ((id) % 64) & 1)
     totals *t = must(calloc(1, sizeof *t));
-    t->size = ZEROS(&t->in, uint64_t, n + 1ull), t->files = ZEROS(&t->in, uint32_t, n + 1ull);
+    t->size = ZEROS(&t->in, uint64_t, n + 1ull), t->holes = ZEROS(&t->in, uint64_t, n + 1ull), t->files = ZEROS(&t->in, uint32_t, n + 1ull);
     arena a = {0};
     uint32_t many = 0, most = atomic_load_explicit(&l->linked_n, memory_order_acquire);
     uint64_t *apart = ZEROS(&a, uint64_t, n / 64 + 1);
@@ -64,9 +72,10 @@ static totals *new_totals(const list *l, uint32_t n, const uint64_t *gone) {
         uint32_t up = l->spots[id].folder + 1;
         if (l->kinds[id] > PLAIN_FILE || IS_GONE(id) || apart[id / 64] >> (id % 64) & 1) continue;
         if (l->kinds[id] == PLAIN_FILE) {
-            t->size[up] += noted_size(l, id), t->files[up]++;
+            count_file(t, up, l, id);
             continue;
         }
+        if (t->holes[id + 1]) t->holes[up] += t->holes[id + 1];
         uint32_t files = t->files[id + 1] |= is_unread(l, id) ? UNSURE : 0;
         t->size[up] += t->size[id + 1], t->files[up] = (t->files[up] + (files & ~UNSURE)) | (files & UNSURE);
     }

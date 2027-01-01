@@ -70,7 +70,7 @@ static list *list_of(const char *paths) {
             for (to = from; to < n && at[to] != '/';) to++;
             bool is_new, folder = to < n;
             uint32_t *id = map_at(&known, hash_of(at, to), &is_new);
-            if (is_new) *id = add(l, up, (str){at + from, to - from}, (facts){folder ? FOLDER : PLAIN_FILE, 0, 0});
+            if (is_new) *id = add(l, up, (str){at + from, to - from}, (facts){folder ? FOLDER : PLAIN_FILE, 0, 0, 0});
             up = *id;
         }
         at += n + (at[n] == '|');
@@ -319,7 +319,7 @@ static void test_meant(void) {
     for (int i = 0; i < 300; i++) {
         char name[64];
         snprintf(name, sizeof name, "Anna-Jonas-%04d.jpg", i);
-        add(l, export, str_of(name), (facts){PLAIN_FILE, 9, NOON});
+        add(l, export, str_of(name), (facts){PLAIN_FILE, 9, NOON, 0});
     }
     world shoots = world_of(l);
     FIRST(&shoots, "anna jonas", "Shoots/2022-05-21 Hochzeit Anna & Jonas");
@@ -331,7 +331,7 @@ static void test_meant(void) {
     for (int i = 0; i < 300; i++) {
         char name[64];
         snprintf(name, sizeof name, "invoice %d.pdf", i);
-        add(l, 2, str_of(name), (facts){PLAIN_FILE, 9, 0});
+        add(l, 2, str_of(name), (facts){PLAIN_FILE, 9, 0, 0});
     }
     shoots = world_of(l);
     FIRST(&shoots, "invoi", "Users/sam/Invoices"), FIRST(&shoots, "invoice 7", "Users/sam/Invoices/invoice 7.pdf");
@@ -394,8 +394,8 @@ static void test_used(void) {
     const char *a = "/a/notes.txt";
     CHECK(!strcmp(first_used(USED(a, a, a, a, a, a, a, a, b, b), AGO(16, 16, 15, 15, 15, 14, 14, 14, 0, 0), 10), "b/notes.txt"));
     list *l = new_list();
-    add(l, NONE, str_of("budget-old.xls"), (facts){PLAIN_FILE, 1, NOON - 900ll * DAY});
-    add(l, NONE, str_of("budget-new.xls"), (facts){PLAIN_FILE, 1, NOON - DAY});
+    add(l, NONE, str_of("budget-old.xls"), (facts){PLAIN_FILE, 1, NOON - 900ll * DAY, 0});
+    add(l, NONE, str_of("budget-new.xls"), (facts){PLAIN_FILE, 1, NOON - DAY, 0});
     world w = world_of(l);
     FIRST(&w, "budget", "budget-new.xls");
     end_world(&w);
@@ -570,7 +570,8 @@ static void add_random(list *l, size_t count) {
         size_t n = random_name(name);
         bool is_new;
         map_at(&seen, hash_of(name, n) ^ mixed(up), &is_new);
-        facts f = {below(4) ? PLAIN_FILE : FOLDER, below(5) * 1000, (int64_t)below(4) * 100};
+        facts f = {below(4) ? PLAIN_FILE : FOLDER, below(5) * 1000, (int64_t)below(4) * 100, 0};
+        if (f.kind == PLAIN_FILE && f.size && !below(3)) f.holes = below(f.size + 1);
         if (!is_new) continue;
         uint32_t id = add(l, up, (str){name, n}, f);
         if (f.kind == FOLDER) ADD(&a, &all, id);
@@ -701,8 +702,8 @@ static void test_limits(void) {
     /* As deep as it gets. */
     l = new_list();
     uint32_t at = NONE;
-    for (int i = 0; i < 12000; i++) at = add(l, at, str_of("d"), (facts){FOLDER, 0, 0});
-    add(l, at, str_of("target_file.txt"), (facts){PLAIN_FILE, 0, 0});
+    for (int i = 0; i < 12000; i++) at = add(l, at, str_of("d"), (facts){FOLDER, 0, 0, 0});
+    add(l, at, str_of("target_file.txt"), (facts){PLAIN_FILE, 0, 0, 0});
     view *both[] = {new_view(l, how_many(l), NOON, &(openings){0}), slow_view(l, NOON, &(openings){0})};
     const char *deep[] = {"d/target_file", "target", "tarqet_file", "d target", "target zzz", "^d/d/target"};
     for (int i = 0; i < 12; i++) {
@@ -763,11 +764,11 @@ static void test_limits(void) {
 
     /* Many that are all but the same. Whatever is typed, it ends soon, and one that is called just that is there. */
     l = new_list();
-    uint32_t in = add(l, NONE, str_of("many"), (facts){FOLDER, 0, 0});
+    uint32_t in = add(l, NONE, str_of("many"), (facts){FOLDER, 0, 0, 0});
     for (int i = 0; i < 200000; i++) {
         char name[80];
         size_t n = (size_t)snprintf(name, sizeof name, "Report-2026-12-Quarterly-Export-%06d.pdf", i);
-        add(l, in, (str){name, n}, (facts){PLAIN_FILE, i == 199999 ? 500 : 0, 0});
+        add(l, in, (str){name, n}, (facts){PLAIN_FILE, i == 199999 ? 500 : 0, 0, 0});
     }
     w = world_of(l);
     /* The one that isn't left out is found among all the others. */
@@ -826,10 +827,10 @@ static texts_of_all all_in(arena *a, const list *l) {
     for (uint32_t id = 0; id < how_many(l); id++) {
         if (is_gone(l, id)) continue;
         str path = path_of(a, l, id);
-        char *text = take(a, path.n + 80);
+        char *text = take(a, path.n + 100);
         bool is_file = l->kinds[id] == PLAIN_FILE;
-        snprintf(text, path.n + 80, "%s %d %llu %lld", path.at, l->kinds[id], is_file ? (unsigned long long)size_of(l, id) : 0,
-                is_file ? (long long)modified(l, id) : 0);
+        snprintf(text, path.n + 100, "%s %d %llu %lld %llu", path.at, l->kinds[id], is_file ? (unsigned long long)size_of(l, id) : 0,
+                is_file ? (long long)modified(l, id) : 0, (unsigned long long)holes(l, id));
         ADD(a, &all, text);
     }
     CHECK(all.n == living(l));
@@ -1364,10 +1365,10 @@ static void test_forged(void) {
     /* Something that isn't in the folder that is searched, and what is deeper than any path. */
     for (int i = 0; i < 4; i++) {
         list *l = new_list();
-        uint32_t at = add(l, add(l, NONE, str_of("home"), (facts){FOLDER, 0, 0}), str_of("sam"), (facts){FOLDER, 0, 0});
-        if (i == 1) add(l, 0, str_of("else"), (facts){PLAIN_FILE, 0, 0});
-        if (i == 2) add(l, NONE, str_of("etc"), (facts){PLAIN_FILE, 0, 0});
-        for (int k = 0; i == 3 && k < 3000; k++) at = add(l, at, str_of("d"), (facts){FOLDER, 0, 0});
+        uint32_t at = add(l, add(l, NONE, str_of("home"), (facts){FOLDER, 0, 0, 0}), str_of("sam"), (facts){FOLDER, 0, 0, 0});
+        if (i == 1) add(l, 0, str_of("else"), (facts){PLAIN_FILE, 0, 0, 0});
+        if (i == 2) add(l, NONE, str_of("etc"), (facts){PLAIN_FILE, 0, 0, 0});
+        for (int k = 0; i == 3 && k < 3000; k++) at = add(l, at, str_of("d"), (facts){FOLDER, 0, 0, 0});
         CHECK(save(l, path, was));
         list *got = load(path, 4, str_of("/home/sam"), &is);
         CHECK(!got == (i > 0));
@@ -1375,8 +1376,8 @@ static void test_forged(void) {
     }
     for (int i = 0; i < 7; i++) {
         list *l = new_list();
-        uint32_t home = add(l, NONE, str_of("home"), (facts){FOLDER, 0, 0});
-        if (i < 6) add(l, home, bad[i], (facts){FOLDER, 0, 0});
+        uint32_t home = add(l, NONE, str_of("home"), (facts){FOLDER, 0, 0, 0});
+        if (i < 6) add(l, home, bad[i], (facts){FOLDER, 0, 0, 0});
         CHECK(save(l, path, was));
         list *got = load(path, 4, str_of("/"), &is);
         CHECK(!got == (i < 6));
@@ -1392,7 +1393,7 @@ static void test_two_savers(void) {
     char *path = strdup(in_here("both")), half[4096];
     about is, was = {.options = 4};
     list *l = new_list(), *got;
-    add(l, NONE, str_of("home"), (facts){FOLDER, 0, 0});
+    add(l, NONE, str_of("home"), (facts){FOLDER, 0, 0, 0});
     int other = half_of(path, half, sizeof half);
     CHECK(other >= 0 && write_all(other, "half", 4));
     CHECK(!save(l, path, was) && !access(half, F_OK) && access(path, F_OK));

@@ -83,11 +83,13 @@ public final class FileSearch: @unchecked Sendable {
     public struct Total: Hashable, Sendable {
         /// The length of all files, in bytes. One with several names (hard links) counts once.
         public let size: Int
+        /// The same without what of it isn't on the disk, such as empty stretches in the image of a disk, or what is only in the cloud.
+        public let room: Int
         public let files: Int
         /// If not, there is more, or may be: something in there may not be read, is on another disk, or wasn't read yet.
         public let isComplete: Bool
         init(_ total: finder_total) {
-            (size, files, isComplete) = (Int(clamping: total.size), Int(clamping: total.files), total.incomplete == 0)
+            (size, room, files, isComplete) = (Int(clamping: total.size), Int(clamping: total.room), Int(clamping: total.files), total.incomplete == 0)
         }
     }
 

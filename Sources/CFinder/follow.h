@@ -397,7 +397,7 @@ static void find_other_names(catching_up *c) {
     }
     for (uint32_t i = 0; last.n && i < l->linked_n; i++) {
         const uint32_t *id = map_find(&last, l->linked[i].inode);
-        if (id && l->linked[i].inode) set_facts(l, l->linked[i].id, (facts){PLAIN_FILE, noted_size(l, *id), modified(l, *id)});
+        if (id && l->linked[i].inode) set_facts(l, l->linked[i].id, facts_of(l, *id));
     }
     for (uint32_t id = 0, n = like.n ? how_many(l) : 0; id < n; id++) {
         struct stat is;
@@ -428,8 +428,8 @@ static void look_at_these(catching_up *c, const uint32_t *ids, uint32_t n) {
             look_into(c, l->spots[id].folder);
             continue;
         }
-        facts now = {PLAIN_FILE, (uint64_t)is.st_size, is.st_mtime};
-        bool changed = noted_size(l, id) != now.size || modified(l, id) != now.modified;
+        facts now = facts_from(&is);
+        bool changed = noted_size(l, id) != now.size || modified(l, id) != now.modified || holes(l, id) != now.holes;
         note_linked(c, id, is.st_nlink > 1 ? is.st_ino : 0, changed);
         if (!changed) continue;
         set_facts(l, id, now);
@@ -454,9 +454,9 @@ static void compare(catching_up *c, listing *now, const map *by_hash, bool *met,
     }
     met[*at] = true;
     /* Another folder may have taken its place, and be as old. */
-    facts was = {l->kinds[id], noted_size(l, id), modified(l, id)};
+    facts was = facts_of(l, id);
     bool other_time = was.modified != e->facts.modified && (e->facts.modified || was.kind == PLAIN_FILE);
-    bool changed = (was.kind == PLAIN_FILE || was.kind == FOLDER) && (other_time || was.size != e->facts.size);
+    bool changed = (was.kind == PLAIN_FILE || was.kind == FOLDER) && (other_time || was.size != e->facts.size || was.holes != e->facts.holes);
     if (was.kind == PLAIN_FILE) note_linked(c, id, e->linked, changed);
     /* If it is only that someone may read it now, a Mac tells of the folder around it. */
     if (was.kind == FOLDER && e->here && (changed || e->touched)) look_into(c, id);

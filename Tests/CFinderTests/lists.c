@@ -44,7 +44,7 @@ static void put(const char *name, off_t size) {
 static void grow(const char *name, off_t size) { CHECK(!truncate(at(name), size)); }
 
 static finder_total total(finder *f, const char *name) {
-    finder_total t = {0, 0, 1};
+    finder_total t = {.incomplete = 1};
     if (!finder_total_of(f, at(name), &t)) t.incomplete = -1;
     return t;
 }
@@ -89,6 +89,54 @@ static void are(int line, const char *want, const char *got) {
 #define ARE(want, ...) are(__LINE__, want, names(__VA_ARGS__))
 
 /* ---- How much is in a folder ---- */
+
+/* Files that are longer than the room they take. */
+static uint64_t on_disk(const char *name) {
+    struct stat is;
+    CHECK(!stat(at(name), &is));
+    return 512 * (uint64_t)is.st_blocks < (uint64_t)is.st_size ? 512 * (uint64_t)is.st_blocks : (uint64_t)is.st_size;
+}
+static void write_to(const char *name, off_t from) {
+    static char some[300000];
+    memset(some, 'a', sizeof some);
+    int file = open(at(name), O_WRONLY);
+    CHECK(file >= 0 && pwrite(file, some, sizeof some, from) == sizeof some && !fsync(file) && !close(file));
+}
+static void until_room(finder *f, const char *name, uint64_t room) {
+    for (double start = now(); total(f, name).room != room; nap(.01)) CHECK(now() - start < 4 * PATIENCE);
+}
+static void test_room(void) {
+    put("r/full", 300000), write_to("r/full", 0), put("r/a/image", 64ll << 30), write_to("r/a/image", 1 << 30);
+    put("r/a/b/small", 100 << 20), put("r/none", 0);
+    CHECK(!link(at("r/a/image"), at("r/a/b/image again")));
+    uint64_t all = 300000 + (64ull << 30) + (100 << 20), image = on_disk("r/a/image");
+    CHECK(image >= 300000 && image < 1 << 20);
+#define NEW_ONE() finder_new(&(finder_options){.root = at("r"), .store = at("room"), .hold_seconds = 5})
+    finder *f = NEW_ONE();
+    for (int again = 0; again < 2; again++) {
+        finder_begin(f), until(f, "r", all, 4, 3);
+        finder_total t = total(f, "r");
+        CHECK(t.room == on_disk("r/full") + image + on_disk("r/a/b/small"));
+        CHECK(total(f, "r/a").room == image + on_disk("r/a/b/small") && total(f, "r/a/b").room == total(f, "r/a").room);
+        /* Each file has its own, and all are in the order of their length. */
+        size_t n;
+        finder_results *r = finder_list(f, FINDER_BIGGEST, &(finder_filter){.kind = FINDER_FILE}, 9);
+        const finder_total *each = finder_results_totals(r);
+        finder_results_hits(r, &n);
+        CHECK(n == 5 && each[0].size == 64ull << 30 && each[0].room == image && each[1].room == image && each[3].room == on_disk("r/full") && !each[4].room);
+        finder_results_free(r), until_ready(f), finder_free(f);
+        f = NEW_ONE();
+    }
+#undef NEW_ONE
+    /* It fills up, which doesn't change its length. */
+    finder_begin(f), until(f, "r", all, 4, 3);
+    write_to("r/a/image", 2ll << 30), finder_touched(f, at("r/a"));
+    CHECK(on_disk("r/a/image") > image);
+    until_room(f, "r/a", on_disk("r/a/image") + on_disk("r/a/b/small"));
+    CHECK(!unlink(at("r/a/b/small")) && !unlink(at("r/a/image")) && !unlink(at("r/a/b/image again")));
+    finder_touched(f, at("r/a")), finder_touched(f, at("r/a/b")), until(f, "r", 300000, 2, 1), until_room(f, "r", on_disk("r/full"));
+    finder_free(f);
+}
 
 static void test_sizes(void) {
     finder_total t;
@@ -308,7 +356,7 @@ static void test_threads(void) {
 
 int main(int n, char **a) {
     CHECK(n == 3 && (top = realpath(a[1], NULL)));
-    if (!strcmp(a[2], "sizes")) test_sizes();
+    if (!strcmp(a[2], "sizes")) test_sizes(), test_room();
     else if (!strcmp(a[2], "lists")) test_lists();
     else if (!strcmp(a[2], "threads")) test_threads();
     else return puts("not a test"), 1;

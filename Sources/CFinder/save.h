@@ -116,11 +116,11 @@ typedef struct {
     uint32_t packed, hash;
 } block;
 
-static const char WHAT[8] = "FINDER4";
+static const char WHAT[8] = "FINDER5";
 
 /* What is saved, one after the other. Numbers are split up into all their first bytes, all their second ones and so on,
  * and if they are much like the one before, only how much they differ is kept. */
-enum { COLUMNS = 9 };
+enum { COLUMNS = 10 };
 typedef struct {
     struct {
         void *at;
@@ -139,6 +139,7 @@ static columns columns_of(list *l, uint32_t n, uint32_t bigs, size_t text, uint3
                          {l->kinds, n, 1, 1, false},
                          {l->sizes, n * 4ull, 4, 4, false},
                          {l->times, n * 4ull, 4, 4, true},
+                         {l->holes, n * 4ull, 4, 4, false},
                          {l->big, bigs * 8ull, 1, 1, false},
                          {l->unread, n / 8 + 1, 1, 1, false},
                          {l->linked, linked_n * sizeof(linked), 1, 1, false}}};
@@ -212,7 +213,7 @@ static void unpack_block(void *of, size_t i) {
             for (int b = 0; b < 4; b++) it |= (uint32_t)split[many * (size_t)b + k] << 8 * b;
             it += last;
             if (w->c.all[column].differ) last = it;
-            memcpy(to + k * apart, &it, 4);
+            if (it) memcpy(to + k * apart, &it, 4); /* there are zeros already, and what isn't written takes no memory */
         }
     }
     if (!fine) atomic_store(&w->wrong, true);
@@ -307,9 +308,10 @@ static bool is_sound(list *l, const header *h, str root) {
     uint32_t *len = TAKE(&a, uint32_t, h->n), up = NONE, way = 0;
     bool fine = true;
     for (uint32_t id = 0; id < h->n && fine; id++) {
-        uint32_t folder = l->spots[id].folder, size = l->sizes[id], time = l->times[id];
+        uint32_t folder = l->spots[id].folder, size = l->sizes[id], time = l->times[id], none = l->holes[id];
         if ((folder != NONE && (folder >= id || l->kinds[folder] != FOLDER)) || l->spots[id].name >= h->names || l->kinds[id] > OTHER ||
-            (size >= BIG && size - BIG >= h->bigs) || (time >= BIG && time - BIG >= h->bigs)) {
+            (size >= BIG && size - BIG >= h->bigs) || (time >= BIG && time - BIG >= h->bigs) ||
+            (none >= BIG && none - BIG >= h->bigs) || (none && (l->kinds[id] != PLAIN_FILE || holes(l, id) > noted_size(l, id)))) {
             fine = false;
             break;
         }
@@ -354,7 +356,7 @@ static list *load(const char *path, uint64_t options, str root, about *about) {
     for (size_t i = 0; i < count; i++) w.from[i] = at, at += w.blocks[i].packed;
     if (at != is.st_size) goto wrong;
     get_ready(l, SPOTS, h.n * sizeof(spot)), get_ready(l, KINDS, h.n), get_ready(l, SIZES, h.n * 4ull);
-    get_ready(l, TIMES, h.n * 4ull), get_ready(l, GONE, (h.n / 64 + 1) * 8ull), get_ready(l, BIGS, h.bigs * 8ull);
+    get_ready(l, TIMES, h.n * 4ull), get_ready(l, HOLES, h.n * 4ull), get_ready(l, GONE, (h.n / 64 + 1) * 8ull), get_ready(l, BIGS, h.bigs * 8ull);
     get_ready(l, TEXT, h.text + 1), get_ready(l, UNREAD, (h.n / 64 + 1) * 8ull), get_ready(l, LINKED, h.linked * sizeof(linked));
     share(count, 64, unpack_block, &w);
     if (atomic_load(&w.wrong) || !is_sound(l, &h, root)) goto wrong;

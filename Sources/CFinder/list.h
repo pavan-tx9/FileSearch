@@ -17,7 +17,12 @@ typedef struct {
     uint64_t size;
     /* In seconds since 1970, or 0 if it isn't known. */
     int64_t modified;
+    /* How much of a file's length takes no room on the disk, see `holes_in`. Nearly always 0. */
+    uint64_t holes;
 } facts;
+
+/* A disk image may be mostly empty, a disk may pack a file, and a Mac may have it in the cloud only. */
+static inline uint64_t holes_in(uint64_t length, uint64_t room) { return room < length ? length - room : 0; }
 
 typedef struct {
     /* A folder comes before what is in it. */
@@ -42,10 +47,11 @@ typedef struct {
     uint32_t id, unused;
 } linked;
 
-enum { SPOTS, KINDS, SIZES, TIMES, BIGS, GONE, FIRST, TEXT, UNREAD, LINKED, FIELDS };
+enum { SPOTS, KINDS, SIZES, TIMES, HOLES, BIGS, GONE, FIRST, TEXT, UNREAD, LINKED, FIELDS };
 static const size_t ROOM[FIELDS] = {
     [SPOTS] = sizeof(spot) * MOST_THINGS, [KINDS] = MOST_THINGS,        [SIZES] = 4ull * MOST_THINGS,
-    [TIMES] = 4ull * MOST_THINGS,         [BIGS] = 8ull * MOST_BIG,     [GONE] = MOST_THINGS / 8,
+    [TIMES] = 4ull * MOST_THINGS,         [HOLES] = 4ull * MOST_THINGS, [BIGS] = 8ull * MOST_BIG,
+    [GONE] = MOST_THINGS / 8,
     [FIRST] = 4ull * MOST_THINGS,         [TEXT] = (size_t)UINT32_MAX + 1, [UNREAD] = MOST_THINGS / 8 + STEP,
     [LINKED] = sizeof(linked) * MOST_THINGS};
 
@@ -58,6 +64,8 @@ typedef struct {
     spot *spots;
     uint8_t *kinds;
     _Atomic uint32_t *sizes, *times;
+    /* Only written where there are any, so it takes hardly any memory. */
+    _Atomic uint32_t *holes;
     uint64_t *big;
     /* A bit for each that isn't there any more. */
     _Atomic uint64_t *gone;
@@ -96,7 +104,7 @@ static list *new_list(void) {
         if (l->fields[i] == MAP_FAILED) abort();
     }
     l->spots = l->fields[SPOTS], l->kinds = l->fields[KINDS], l->sizes = l->fields[SIZES], l->times = l->fields[TIMES];
-    l->big = l->fields[BIGS], l->gone = l->fields[GONE], l->first = l->fields[FIRST], l->text = l->fields[TEXT];
+    l->holes = l->fields[HOLES], l->big = l->fields[BIGS], l->gone = l->fields[GONE], l->first = l->fields[FIRST], l->text = l->fields[TEXT];
     l->unread = get_ready(l, UNREAD, 8), l->linked = l->fields[LINKED];
     *(uint32_t *)get_ready(l, FIRST, 4) = 0;
     return l;
@@ -139,10 +147,16 @@ static inline uint64_t noted_size(const list *l, uint32_t id) {
     return n < BIG ? n : l->big[n - BIG];
 }
 static inline uint64_t size_of(const list *l, uint32_t id) { return l->kinds[id] == FOLDER ? 0 : noted_size(l, id); }
+static inline uint64_t holes(const list *l, uint32_t id) {
+    uint32_t n = atomic_load_explicit(&l->holes[id], memory_order_acquire);
+    return n < BIG ? n : l->big[n - BIG];
+}
 static inline int64_t modified(const list *l, uint32_t id) {
     uint32_t n = atomic_load_explicit(&l->times[id], memory_order_acquire);
     return n < BIG ? n : (int64_t)l->big[n - BIG];
 }
+
+static inline facts facts_of(const list *l, uint32_t id) { return (facts){l->kinds[id], noted_size(l, id), modified(l, id), holes(l, id)}; }
 
 /* Where the name with this hash is, or where it would be. */
 static uint32_t hash_place(const list *l, str name, uint64_t hash) {
@@ -196,6 +210,7 @@ static void set_facts(list *l, uint32_t id, facts f) {
     if (noted_size(l, id) != f.size) atomic_store_explicit(&l->sizes[id], as_number(l, f.size), memory_order_release);
     if (modified(l, id) != f.modified)
         atomic_store_explicit(&l->times[id], as_number(l, (uint64_t)f.modified), memory_order_release);
+    if (holes(l, id) != f.holes) atomic_store_explicit(&l->holes[id], as_number(l, f.holes), memory_order_release);
 }
 
 /* Adds something to a folder that was added before. NONE if there is no more room. */
@@ -205,13 +220,14 @@ static uint32_t add_hashed(list *l, uint32_t folder, str name, uint64_t hash, fa
     uint32_t number = number_of(l, name, hash);
     if (number == NONE) return NONE;
     get_ready(l, SPOTS, (id + 1) * sizeof(spot)), get_ready(l, KINDS, id + 1), get_ready(l, SIZES, (id + 1) * 4ull);
-    get_ready(l, TIMES, (id + 1) * 4ull), get_ready(l, GONE, (id / 64 + 1) * 8ull);
+    get_ready(l, TIMES, (id + 1) * 4ull), get_ready(l, HOLES, (id + 1) * 4ull), get_ready(l, GONE, (id / 64 + 1) * 8ull);
     get_ready(l, UNREAD, ((id + 1ull) / 64 + 1) * 8);
     if (f.kind == FOLDER) set_unread(l, id, true);
     l->spots[id] = (spot){folder, number};
     l->kinds[id] = (uint8_t)f.kind;
     atomic_store_explicit(&l->sizes[id], as_number(l, f.size), memory_order_relaxed);
     atomic_store_explicit(&l->times[id], as_number(l, (uint64_t)f.modified), memory_order_relaxed);
+    if (f.holes) atomic_store_explicit(&l->holes[id], as_number(l, f.holes), memory_order_relaxed);
     atomic_store_explicit(&l->n, id + 1, memory_order_release);
     return id;
 }
@@ -249,8 +265,7 @@ static list *without_gone(const list *l) {
     for (uint32_t id = 0; id < n; id++) {
         if (is_gone(l, id)) continue;
         uint32_t folder = l->spots[id].folder;
-        now_at[id] = add(new, folder == NONE ? NONE : now_at[folder], name_of(l, id),
-                         (facts){l->kinds[id], noted_size(l, id), modified(l, id)});
+        now_at[id] = add(new, folder == NONE ? NONE : now_at[folder], name_of(l, id), facts_of(l, id));
         if (l->kinds[id] == FOLDER) set_unread(new, now_at[id], is_unread(l, id));
     }
     set_unread(new, NONE, is_unread(l, NONE));

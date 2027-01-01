@@ -47,7 +47,7 @@ let total = await search.total(of: folder)          // size, files, and whether 
 let shown = await search.contents(of: folder)       // all that is right in it, each folder with its total
 ```
 
-The total of a folder is there at once, and it follows what changes on the disk: ask again when `changed` is called. It is the length of the files, as it is shown next to each of them, not the room they take up on the disk. A file with several names (hard links) counts once. If something in there may not be read, `isComplete` is false.
+The total of a folder is there at once, and it follows what changes on the disk: ask again when `changed` is called. `size` is the length of the files, as it is shown next to each of them, and `room` leaves out what of that isn't on the disk, such as the empty part of a disk image or what is only in the cloud. A file with several names (hard links) counts once. If something in there may not be read, `isComplete` is false.
 
 It is right within three seconds, or at once after `touched`. Linux doesn't tell when a file is written to in place. That is noticed for the thousand files that changed last, and for any other one after `touched` with its folder. With millions of files, changes take longer to be noticed.
 

@@ -210,9 +210,15 @@ static kind kind_of(mode_t mode) {
     return S_ISDIR(mode) ? FOLDER : S_ISREG(mode) ? PLAIN_FILE : S_ISLNK(mode) ? LINK : OTHER;
 }
 
+/* What a list knows of it. */
+static facts facts_from(const struct stat *is) {
+    uint64_t length = (uint64_t)is->st_size;
+    return (facts){kind_of(is->st_mode), length, is->st_mtime, holes_in(length, 512 * (uint64_t)is->st_blocks)};
+}
+
 static void take_entry(reader *r, str name, facts f, bool here, uint64_t inode, uint64_t names, int64_t touched) {
     if (!name.n || (*name.at == '.' && (name.n == 1 || (name.n == 2 && name.at[1] == '.')))) return;
-    if (f.kind != PLAIN_FILE) f.size = f.kind == FOLDER ? folder_number(inode) : 0;
+    if (f.kind != PLAIN_FILE) f.size = f.kind == FOLDER ? folder_number(inode) : 0, f.holes = 0;
     ADD(&r->in, &r->are, (entry){name, hash_of(name.at, name.n), f, here && f.kind == FOLDER, r->since && touched >= r->since,
                                  f.kind == PLAIN_FILE && names > 1 ? inode : 0});
 }
@@ -224,8 +230,7 @@ static void look_at(reader *r, const char *name) {
         r->missed = r->missed || errno != ENOENT;
         return;
     }
-    take_entry(r, str_of(name), (facts){kind_of(is.st_mode), (uint64_t)is.st_size, is.st_mtime}, is_on(&r->disks, is.st_dev),
-               is.st_ino, is.st_nlink, is.st_ctime);
+    take_entry(r, str_of(name), facts_from(&is), is_on(&r->disks, is.st_dev), is.st_ino, is.st_nlink, is.st_ctime);
 }
 
 /* Whether it may work later: while macOS waits for someone to answer whether an app may look into a folder, it ends each
@@ -260,7 +265,7 @@ static int next_few(reader *r) {
                             .commonattr = ATTR_CMN_RETURNED_ATTRS | ATTR_CMN_ERROR | ATTR_CMN_NAME | ATTR_CMN_DEVID |
                                           ATTR_CMN_OBJTYPE | ATTR_CMN_MODTIME | ATTR_CMN_FILEID,
                             .dirattr = ATTR_DIR_MOUNTSTATUS,
-                            .fileattr = ATTR_FILE_LINKCOUNT | ATTR_FILE_DATALENGTH};
+                            .fileattr = ATTR_FILE_LINKCOUNT | ATTR_FILE_ALLOCSIZE | ATTR_FILE_DATALENGTH};
     if (r->since) want.commonattr |= ATTR_CMN_CHGTIME;
     int n = getattrlistbulk(r->folder, &want, r->room, ROOM_FOR_ENTRIES, 0);
     const char *at = r->room, *end = r->room + ROOM_FOR_ENTRIES;
@@ -277,7 +282,7 @@ static int next_few(reader *r) {
         struct timespec changed = {0, 0}, touched = {0, 0};
         uint64_t inode = 0;
         uint32_t mounted = 0, names = 1;
-        off_t length = 0;
+        off_t length = 0, room = 0;
         memcpy(&size, at, 4), at += 4;
         memcpy(&has, at, sizeof has), at += sizeof has;
         NEXT(has.commonattr & ATTR_CMN_ERROR, uint32_t, error);
@@ -292,6 +297,7 @@ static int next_few(reader *r) {
             NEXT(has.dirattr & ATTR_DIR_MOUNTSTATUS, uint32_t, mounted);
         } else {
             NEXT(has.fileattr & ATTR_FILE_LINKCOUNT, uint32_t, names);
+            NEXT(has.fileattr & ATTR_FILE_ALLOCSIZE, off_t, room);
             NEXT(has.fileattr & ATTR_FILE_DATALENGTH, off_t, length);
         }
         if (size < 24 || size > (size_t)(end - start)) return errno = EIO, -1;
@@ -301,7 +307,7 @@ static int next_few(reader *r) {
             continue;
         }
         facts f = {type == A_DIRECTORY ? FOLDER : type == A_PLAIN_ONE ? PLAIN_FILE : type == A_LINK ? LINK : OTHER, (uint64_t)length,
-                   changed.tv_sec};
+                   changed.tv_sec, has.fileattr & ATTR_FILE_ALLOCSIZE ? holes_in((uint64_t)length, (uint64_t)room) : 0};
         /* Where another disk is attached, macOS gives the number of the disk around it. */
         bool here = is_on(&r->disks, disk) && !(mounted & DIR_MNTSTATUS_MNTPOINT);
         take_entry(r, (str){name_at + name.attr_dataoffset, name.attr_length - 1}, f, here, inode, names, touched.tv_sec);
@@ -528,7 +534,7 @@ static void read_everything(walk *w) {
     set_unread(w->list, NONE, true);
     for (const char *at = w->rules->root.at; *at;) {
         size_t n = strcspn(at, "/");
-        if (n) id = add(w->list, id, (str){at, n}, (facts){FOLDER, 0, 0});
+        if (n) id = add(w->list, id, (str){at, n}, (facts){FOLDER, 0, 0, 0});
         at += n + (at[n] == '/');
     }
     w->todo = must(malloc(64 * sizeof *w->todo)), w->room = 64, w->n = 1;

@@ -840,7 +840,7 @@ static finder_results *results_of(arena *a, const view *v, const question *q, co
                                   .kind = v->list->kinds[id] + 1};
         if (!t) continue;
         bool folder = v->list->kinds[id] == FOLDER;
-        r->totals[i] = folder ? total_in(v, t, id) : (finder_total){r->hits[i].size, v->list->kinds[id] == PLAIN_FILE, 0};
+        r->totals[i] = folder ? total_in(v, t, id) : (finder_total){r->hits[i].size, r->hits[i].size - holes(v->list, id), v->list->kinds[id] == PLAIN_FILE, 0};
         r->hits[i].size = r->totals[i].size;
     }
     return r;

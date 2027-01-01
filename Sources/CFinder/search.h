@@ -51,7 +51,7 @@ static const totals *totals_of(view *v) {
 
 static finder_total total_in(const view *v, const totals *t, uint32_t id) {
     uint32_t files = t->files[id + 1];
-    return (finder_total){t->size[id + 1], files & ~UNSURE, files & UNSURE || v->is_part};
+    return (finder_total){t->size[id + 1], t->size[id + 1] - t->holes[id + 1], files & ~UNSURE, files & UNSURE || v->is_part};
 }
 
 /* What to leave out, whatever was typed. */
