@@ -12,6 +12,8 @@ typedef struct {
     /* Of that, what takes no room on the disk. Only written where there is any. */
     uint64_t *holes;
     uint32_t *files;
+    /* A bit for each name of a file but one, if it has several. Its room is counted at that one. */
+    uint64_t *others;
 } totals;
 
 /* Set in `files` where something below isn't known. */
@@ -28,7 +30,7 @@ typedef struct {
 
 static int by_inode(const void *a, const void *b) {
     const other_name *x = a, *y = b;
-    return (x->inode > y->inode) - (x->inode < y->inode);
+    return x->inode != y->inode ? (x->inode > y->inode) - (x->inode < y->inode) : (x->id > y->id) - (x->id < y->id);
 }
 
 static inline void count_file(totals *t, uint32_t in, const list *l, uint32_t id) {
@@ -44,6 +46,7 @@ static void count_linked(totals *t, arena *a, const list *l, uint32_t n, other_n
     uint32_t *met = ZEROS(a, uint32_t, n + 1);
     for (uint32_t from = 0, to; from < many; from = to) {
         for (to = from + 1; to < many && all[to].inode == all[from].inode;) to++;
+        t->others[all[from].id / 64] &= ~(1ull << (all[from].id % 64));
         for (uint32_t i = from; i < to; i++)
             for (uint32_t at = all[i].id; at != NONE;) {
                 at = l->spots[at].folder;
@@ -60,7 +63,7 @@ static totals *new_totals(const list *l, uint32_t n, const uint64_t *gone) {
     t->size = ZEROS(&t->in, uint64_t, n + 1ull), t->holes = ZEROS(&t->in, uint64_t, n + 1ull), t->files = ZEROS(&t->in, uint32_t, n + 1ull);
     arena a = {0};
     uint32_t many = 0, most = atomic_load_explicit(&l->linked_n, memory_order_acquire);
-    uint64_t *apart = ZEROS(&a, uint64_t, n / 64 + 1);
+    uint64_t *apart = t->others = ZEROS(&t->in, uint64_t, n / 64 + 1);
     other_name *linked = TAKE(&a, other_name, most);
     for (uint32_t i = 0; i < most; i++) {
         other_name it = {atomic_load_explicit(&l->linked[i].inode, memory_order_relaxed), l->linked[i].id};

@@ -49,6 +49,12 @@ static const totals *totals_of(view *v) {
     return none;
 }
 
+/* The room of all files adds up to what is on the disk, so a file with several names has it at one of them. */
+static finder_total total_of_file(const view *v, const totals *t, uint32_t id) {
+    uint64_t size = size_of(v->list, id);
+    return (finder_total){size, t->others[id / 64] >> (id % 64) & 1 ? 0 : size - holes(v->list, id), v->list->kinds[id] == PLAIN_FILE, 0};
+}
+
 static finder_total total_in(const view *v, const totals *t, uint32_t id) {
     uint32_t files = t->files[id + 1];
     return (finder_total){t->size[id + 1], t->size[id + 1] - t->holes[id + 1], files & ~UNSURE, files & UNSURE || v->is_part};

@@ -118,12 +118,12 @@ static void test_room(void) {
         finder_total t = total(f, "r");
         CHECK(t.room == on_disk("r/full") + image + on_disk("r/a/b/small"));
         CHECK(total(f, "r/a").room == image + on_disk("r/a/b/small") && total(f, "r/a/b").room == total(f, "r/a").room);
-        /* Each file has its own, and all are in the order of their length. */
+        /* Each file has its own, one with two names at one of them, and all are in the order of their length. */
         size_t n;
         finder_results *r = finder_list(f, FINDER_BIGGEST, &(finder_filter){.kind = FINDER_FILE}, 9);
         const finder_total *each = finder_results_totals(r);
         finder_results_hits(r, &n);
-        CHECK(n == 5 && each[0].size == 64ull << 30 && each[0].room == image && each[1].room == image && each[3].room == on_disk("r/full") && !each[4].room);
+        CHECK(n == 5 && each[0].size == 64ull << 30 && each[0].room + each[1].room == image && !(each[0].room && each[1].room) && each[3].room == on_disk("r/full") && !each[4].room);
         finder_results_free(r), until_ready(f), finder_free(f);
         f = NEW_ONE();
     }
@@ -133,7 +133,13 @@ static void test_room(void) {
     write_to("r/a/image", 2ll << 30), finder_touched(f, at("r/a"));
     CHECK(on_disk("r/a/image") > image);
     until_room(f, "r/a", on_disk("r/a/image") + on_disk("r/a/b/small"));
-    CHECK(!unlink(at("r/a/b/small")) && !unlink(at("r/a/image")) && !unlink(at("r/a/b/image again")));
+    /* Whichever name is left has the room. */
+    CHECK(!unlink(at("r/a/b/small")) && !unlink(at("r/a/image")));
+    finder_touched(f, at("r/a")), finder_touched(f, at("r/a/b")), until(f, "r", 300000 + (64ull << 30), 3, 2);
+    size_t n;
+    finder_results *r = finder_list(f, FINDER_BIGGEST, &(finder_filter){.kind = FINDER_FILE}, 9);
+    CHECK(finder_results_hits(r, &n) && n == 3 && finder_results_totals(r)[0].room == on_disk("r/a/b/image again")), finder_results_free(r);
+    CHECK(!unlink(at("r/a/b/image again")));
     finder_touched(f, at("r/a")), finder_touched(f, at("r/a/b")), until(f, "r", 300000, 2, 1), until_room(f, "r", on_disk("r/full"));
     finder_free(f);
 }
