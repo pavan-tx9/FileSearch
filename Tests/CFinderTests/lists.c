@@ -50,13 +50,19 @@ static finder_total total(finder *f, const char *name) {
 }
 /* Waits until there is so much, and says how long it took. */
 #define until(f, name, size, files, most) until_at(__LINE__, f, name, size, files, most)
+/* What comes too late is still waited for, as it is another fault than what never comes. */
 static double until_at(int line, finder *f, const char *name, uint64_t size, uint64_t files, double most) {
-    double start = now();
-    for (finder_total t; t = total(f, name), t.size != size || t.files != files || t.incomplete; nap(.002))
-        if (now() - start > most * PATIENCE)
-            printf("line %d: \"%s\": %llu bytes, %llu files, %d, not %llu and %llu\n", line, name, (unsigned long long)t.size,
-                   (unsigned long long)t.files, t.incomplete, (unsigned long long)size, (unsigned long long)files), exit(1);
-    return now() - start;
+    double start = now(), took;
+    bool late = false;
+    for (finder_total t; took = now() - start, t = total(f, name), t.size != size || t.files != files || t.incomplete; nap(.002)) {
+        if (took <= most * PATIENCE || (late && took <= most * PATIENCE + 60)) continue;
+        printf("line %d: \"%s\": %llu bytes, %llu files, %d, not %llu and %llu after %.1f s\n", line, name, (unsigned long long)t.size,
+               (unsigned long long)t.files, t.incomplete, (unsigned long long)size, (unsigned long long)files, took);
+        if (late) exit(1);
+        late = true;
+    }
+    if (late) printf("line %d: it came after %.1f s\n", line, took), exit(1);
+    return took;
 }
 static void until_ready(finder *f) {
     finder_status s;

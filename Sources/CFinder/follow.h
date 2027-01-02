@@ -14,6 +14,8 @@ enum {
     MOST_CHANGED = 20000,
     /* How many threads go through the folders. */
     LOOKERS = 6,
+    /* And where nobody waits for it. */
+    GENTLE = 2,
     /* Clocks and disks aren't more exact than so many seconds. */
     SLACK = 2
 };
@@ -358,6 +360,8 @@ typedef struct {
     uint32_t asked, round;
     /* What is read for the first time may be as much as there is. */
     bool any_number;
+    /* Nobody waits for it. */
+    bool gently;
     /* Whether anything changed, or there is no more room. */
     bool news, full;
 } catching_up;
@@ -519,7 +523,7 @@ static bool catch_up(catching_up *c) {
         listing_work w = {.rules = c->rules, .list = l, .disks = c->disks, .since = c->since, .n = some.n};
         w.all = ZEROS(&c->in, listing, some.n);
         for (uint32_t i = 0; i < some.n; i++) w.all[i].id = some.at[i];
-        share(min_of(some.n, LOOKERS), LOOKERS, list_some, &w);
+        share(min_of(some.n, LOOKERS), c->gently ? GENTLE : LOOKERS, list_some, &w);
         /* What came later is in no order. Of that, only what is in one of these matters. */
         folders later = {0};
         for (uint32_t id = c->v->from, n = how_many(l); id < n; id++) {

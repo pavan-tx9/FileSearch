@@ -23,7 +23,7 @@
  * up to a few tenths of a second for the strangest things someone may paste. So for each key, search on a thread of its
  * own, and stop the search before. */
 
-/* FileSearch 1.4.1. MIT licence, see LICENSE. */
+/* FileSearch 1.4.2. MIT licence, see LICENSE. */
 
 #ifndef FINDER_H
 #define FINDER_H
@@ -190,7 +190,7 @@ typedef struct {
  *
  * Linux doesn't tell when a file is written to in place, only when one is added, renamed or removed. It is noticed for the
  * thousand files that changed last, which has most of those that someone works on. For any other one, call finder_touched
- * with the folder it is in, or else it is noticed when everything is read again, after six hours. The same goes for
+ * with the folder it is in, or else it is noticed when everything is looked at again, after six hours. The same goes for
  * another disk that is attached inside of a folder. A Mac tells of a file once it is closed.
  *
  * With millions of files it takes longer to look for changes, and so that this never takes more than a twentieth of the

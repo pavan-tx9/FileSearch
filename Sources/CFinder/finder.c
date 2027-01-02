@@ -14,8 +14,9 @@
 static const double
     /* How often what has come in so far is made ready. */
     TICK = .1,
-    /* Everything is read again after this long, for the sizes of files that were written to in place. */
-    REREAD = 6 * 60 * 60,
+    /* Everything is looked at again after this long, for the sizes of files that were written to in place, and so much at a
+     * time: nobody waits for it, and what changed is still told of soon. */
+    REREAD = 6 * 60 * 60, A_LITTLE = .25,
     /* The same where it can't be told what changed or a Mac missed something, and never more often than that. */
     REREAD_UNTOLD = 5 * 60,
     /* While someone searches, what changed is asked for this often, or less often if it takes long. For as long as
@@ -203,6 +204,9 @@ typedef struct {
     /* The list differs from the one on the disk, which has everything until then. */
     bool unsaved;
     int64_t saved;
+    /* Everything is being looked at again since then, and so many of the list have been. 0: it isn't. */
+    double again;
+    uint32_t again_n;
 } work;
 
 /* Any change to this makes older lists useless, which costs no more than reading everything once. */
@@ -385,9 +389,10 @@ static bool read_again(work *w, const rules *rules, uint32_t root) {
         wait_for(f, min_of(TICK * 1000, 5 + shown) / 1000.);
         if (!is_wanted(f)) atomic_store(&r.walk.stop, stop = true);
         uint32_t n = how_many(l);
-        /* Each time there are twice as many, so all of them together take no longer than the last one. What was opened or
-         * forgotten counts at once, also in the list from before. */
-        bool grown = first && n >= max_of(shown * 2ull, 1);
+        /* Each time there are four times as many: all of them together take less than the last one, and the one before it,
+         * which is there until the last one is ready, is small. What was opened or forgotten counts at once, also in the
+         * list from before. */
+        bool grown = first && n >= max_of(shown * 4ull, 1);
         if (f->was_read || stop || !(grown || (n && f->opened.n))) continue;
         pthread_mutex_unlock(&f->lock);
         if (first) shown = n, w->list = l;
@@ -414,7 +419,7 @@ static bool read_again(work *w, const rules *rules, uint32_t root) {
     }
     w->list = before;
     use_list(w, l);
-    w->seen = started, w->missed = false;
+    w->seen = started, w->missed = false, w->again = 0;
     w->about = (about){.read = (int64_t)started, .seen = (int64_t)started, .unread = unread, .left_out = rules->left_out,
                        .options = options_of(f), .root = root, .noted = noted};
     w->unsaved = true;
@@ -434,6 +439,22 @@ static bool find_below(arena *a, const view *v, str path, uint32_t *id) {
 }
 
 typedef enum { NOTHING_NEW, NEWS, CANT_TELL } told;
+
+/* Looks into the next few folders, whatever anybody tells of them. False if there is no more room. */
+static bool look_again(work *w, catching_up *c) {
+    enum { FEW = 1000 };
+    list *l = w->list;
+    uint32_t n = how_many(l);
+    bool fine = true;
+    c->any_number = c->gently = true;
+    if (!w->again_n) look_into(c, NONE);
+    for (double until = now() + A_LITTLE; fine && w->again_n < n && now() < until; fine = catch_up(c))
+        for (uint32_t few = 0; few < FEW && w->again_n < n; w->again_n++)
+            if (l->kinds[w->again_n] == FOLDER && !is_gone(l, w->again_n)) look_into(c, w->again_n), few++;
+    if (!fine || w->again_n < n) return fine;
+    w->about.read = (int64_t)w->again, w->again = 0, w->unsaved = true;
+    return true;
+}
 
 /* Those that were held up, if they aren't any more. As long as one of them is, the others mostly are, too, and nobody waits
  * for any of them again. */
@@ -489,14 +510,14 @@ static told follow(work *w, const rules *rules) {
     if (known && is != ALL_TOLD) look_at_all(c.v, c.disks, w->seen, &c.in, &look);
     if (known) look_at_held_up(w, &c, &look);
     for (uint32_t i = 0; i < look.n; i++) look_into(&c, look.at[i]);
-    known = known && catch_up(&c);
+    known = known && catch_up(&c) && (!w->again || look_again(w, &c));
     hold_up(w, w->list, c.held_up.at, c.held_up.n, now() + HELD_UP);
     bool news = c.news;
     drop(&c.in);
     if (known) {
         w->seen = started, w->about.seen = (int64_t)started, w->about.left_out &= rules->left_out;
         w->unsaved |= !!newly, w->missed |= is == MISSED;
-        if (is == ALL_TOLD && !w->missed) w->about.noted = noted;
+        if (is == ALL_TOLD && !w->missed && !w->again) w->about.noted = noted;
         /* Before the app is told, as it may ask right then. */
         pthread_mutex_lock(&f->lock);
         f->left_out = w->about.left_out;
@@ -507,7 +528,7 @@ static told follow(work *w, const rules *rules) {
         list *l = w->list;
         w->unsaved = true;
         /* What is crossed out still has to be gone through. */
-        if (how_many(l) > 4096 && living(l) < how_many(l) / 4 * 3) use_list(w, without_gone(l));
+        if (how_many(l) > 4096 && living(l) < how_many(l) / 4 * 3) use_list(w, without_gone(l)), w->again_n = 0;
         show(w);
     } else if (known && newly) {
         tell(f);
@@ -585,11 +606,14 @@ static bool is_counted(finder *f) {
     return is;
 }
 
-/* Whether everything has to be read again, however little changed. */
+/* Whether everything has to be looked at again, however little changed. */
 static bool is_old(const work *w) {
     double age = clock_now() - (double)w->about.read;
-    return !w->list || age < 0 || age >= (w->missed ? REREAD_UNTOLD : REREAD);
+    return age < 0 || age >= (w->missed ? REREAD_UNTOLD : REREAD);
 }
+
+/* Little by little from now on. Whatever a Mac misses from here on is missed again. */
+static void begin_again(work *w) { w->again = clock_now(), w->again_n = 0, w->missed = false; }
 
 static void look_after(work *w) {
     finder *f = w->f;
@@ -603,8 +627,8 @@ static void look_after(work *w) {
         load_list(w, root, &rules);
         drop(&rules.in);
     }
-    /* If everything is read again anyway, or that is less work, nobody asks for what was noted before. */
-    if (is_old(w)) start_notes(&w->notes, f->root.at, (moment){0}, 0);
+    /* If everything is read anyway, or that is less work, nobody asks for what was noted before. */
+    if (!w->list) start_notes(&w->notes, f->root.at, (moment){0}, 0);
     else start_notes(&w->notes, f->root.at, w->about.noted, CHANGES_FOR_ONE * (uint64_t)how_many(w->list));
     for (int quiet = 1;; quiet++) {
         if ((root = root_now(f)) != w->about.root) {
@@ -620,8 +644,11 @@ static void look_after(work *w) {
         pthread_mutex_unlock(&f->lock);
         rules rules = rules_for(f->root, f->skip, f->skips, allowed);
         double started = now();
-        bool full = is_old(w), fine = true;
+        bool full = !w->list, fine = true;
+        if (!full && !w->again && is_old(w)) begin_again(w);
+        bool again = w->again;
         told is = full ? NOTHING_NEW : follow(w, &rules);
+        if (again && !w->again) save_list(w);
         bool behind = is == CANT_TELL;
         if (full || (is == CANT_TELL && started - full_at >= REREAD_UNTOLD)) {
             if (read_again(w, &rules, root)) {
@@ -645,7 +672,7 @@ static void look_after(work *w) {
         double wait = fmax(AGAIN, (now() - started) * 20) * (double)(1 << min_of((uint64_t)quiet - 1, 10));
         next then = wait_until(w, started + AGAIN, now() + fmin(wait, is == NEWS ? LONGEST_WITH_NEWS : LONGEST_AGAIN), allowed);
         if (then == NOBODY) break;
-        if (then == STIRRED || is_counted(f)) quiet = 0;
+        if (then == STIRRED || is_counted(f) || w->again) quiet = 0;
     }
     if (w->unsaved && w->about.seen - w->saved >= OLD_ON_DISK) save_list(w);
 }

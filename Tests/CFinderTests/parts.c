@@ -971,7 +971,8 @@ static void test_follow(uint64_t first, uint64_t rounds) {
                     snprintf(path, sizeof path, "%s/f%d", root, i), remove_all(path);
                 }
             change_something(root);
-            CHECK(follow(&w, &r) != CANT_TELL);
+            if (k % 3 == 2) begin_again(&w);
+            CHECK(follow(&w, &r) != CANT_TELL && !w.again);
             list *l = read_now(&r);
             /* A Mac may tell of it a moment later. */
             for (int tries = 0; MAC && tries < 100 && !are_alike_now(w.list, l, false); tries++) {
@@ -1148,6 +1149,45 @@ static void test_started_again(void) {
         else if (!MAC) write_file(in_here("again/a/other"), 0), unlink(in_here("again/a/other"));
     }
     drop(&r.in), remove_all(store), remove_all(root), free(store), free(root);
+}
+
+/* Nothing tells of a file that was written to in place on Linux, or while a Mac missed something. It is found when everything
+ * is looked at again, without another list. */
+static void test_looked_at_again(void) {
+    char *root = strdup(in_here("looked"));
+    CHECK(!mkdir(root, 0755));
+    for (int i = 0; i < 2500; i++) {
+        char name[32];
+        snprintf(name, sizeof name, "looked/%d", i), CHECK(!mkdir(in_here(name), 0755));
+        snprintf(name, sizeof name, "looked/%d/file", i), write_file(in_here(name), 10);
+    }
+    nap(SLACK + 1.1);
+    finder f = {.root = str_of(root), .hold = 60, .until = now() + 1e6};
+    pthread_mutex_init(&f.lock, NULL), pthread_cond_init(&f.wake, NULL);
+    rules r = rules_for(f.root, NULL, 0, 0);
+    work w = {.f = &f};
+    CHECK(read_again(&w, &r, root_now(&f)));
+    list *l = w.list;
+    uint32_t n = how_many(l);
+    for (int i = 0; i < 2500; i += 7) {
+        char name[32];
+        snprintf(name, sizeof name, "looked/%d/file", i);
+        int file = open(in_here(name), O_WRONLY);
+        CHECK(file >= 0 && !ftruncate(file, 1000) && !close(file));
+    }
+    /* Without notes, as a Mac would have some of this. */
+    CHECK(follow(&w, &r) == NOTHING_NEW && !is_old(&w));
+    w.about.read -= (int64_t)REREAD;
+    CHECK(is_old(&w));
+    begin_again(&w);
+    int turns = 0;
+    for (; w.again; turns++) CHECK(turns < 1000 && follow(&w, &r) != CANT_TELL);
+    CHECK(!is_old(&w) && w.unsaved && w.list == l && how_many(l) == n && !l->gone_n);
+    uint64_t size = 0;
+    for (uint32_t id = 0; id < n; id++) size += size_of(l, id);
+    CHECK(size == 2500 * 10 + 358 * 990);
+    let_go_of_view(f.view), let_go_of_list(w.list), drop(&w.used_in), drop(&w.held_up_in), drop(&r.in);
+    remove_all(root), free(root);
 }
 
 /* What an app learns if it asks as soon as it is told. */
@@ -1470,7 +1510,7 @@ static void test_damage(uint64_t first, uint64_t rounds) {
 int main(int n, char **a) {
     CHECK(n > 2 && realpath(a[1], here));
     uint64_t rounds = n > 3 ? strtoull(a[3], NULL, 10) : 0, first = n > 4 ? strtoull(a[4], NULL, 10) : 0;
-    if (!strcmp(a[2], "fixed")) test_likely(), test_mac(), test_hidden(), test_meant(), test_used(), test_words(), test_zeros(), test_letters(), test_marks(), test_around(), test_held_up(), test_unlisted(), test_started_again(), test_allowed(), test_moment(), test_limits();
+    if (!strcmp(a[2], "fixed")) test_likely(), test_mac(), test_hidden(), test_meant(), test_used(), test_words(), test_zeros(), test_letters(), test_marks(), test_around(), test_held_up(), test_unlisted(), test_started_again(), test_looked_at_again(), test_allowed(), test_moment(), test_limits();
     else if (!strcmp(a[2], "random")) test_random(first, rounds);
     else if (!strcmp(a[2], "follow")) test_follow(first, rounds);
     else if (!strcmp(a[2], "damage")) test_damage(first, rounds);
